@@ -2,7 +2,7 @@
 
 - **Concurso:** Banco do Nordeste (BNB) — Analista Bancário I (Nível Médio)
 - **Fase atual:** Fase 1 — Adaptação · 3x/semana (Seg, Qua e Sex às 07:00, `America/Fortaleza`)
-- **Progresso geral:** 0 / 33 blocos concluídos (0%)
+- **Progresso geral:** 1 / 33 blocos concluídos (3%)
 - **Última atualização:** 2026-12-29
 
 > **Nota sobre a fonte:** Este checklist espelha fielmente apenas os tópicos exibidos no post de referência do Instagram ([instagram.com/p/DhQESteJUAY](https://www.instagram.com/p/DhQESteJUAY/)). Em **Conhecimentos Bancários**, o post salta diretamente do subitem **2.7.6** para o **3.9**; os itens intermediários (`2.7.7` a `3.8`) não foram adicionados por opção do candidato.
@@ -70,9 +70,9 @@
 
 ## Conhecimentos Específicos
 
-### Conhecimentos Bancários (0 / 16 blocos)
+### Conhecimentos Bancários (1 / 16 blocos)
 
-- [ ] **`cb-01`** — Sistema Financeiro Nacional (SFN, CMN, BACEN e bancos federais) *(Data: — | Guia: —)*
+- [x] **`cb-01`** — Sistema Financeiro Nacional (SFN, CMN, BACEN e bancos federais) *(Data: 2026-12-29 | Guia: [cb-01](guias/2026-12-29-cb-01-sistema-financeiro-nacional.md))*
   - 1. Sistema Financeiro Nacional
   - 1.1 Instituições do Sistema Financeiro Nacional: tipos, finalidades e atuação
   - 1.2 Banco Central do Brasil e Conselho Monetário Nacional: funções e atividades
@@ -152,3 +152,4 @@
 
 | Sessão | Data | Fase | Matéria | Bloco | Guia |
 | :---: | :---: | :---: | :--- | :--- | :--- |
+| 1 | 2026-12-29 | Fase 1 | Conhecimentos Bancários | cb-01 | [Sistema Financeiro Nacional](guias/2026-12-29-cb-01-sistema-financeiro-nacional.md) |
