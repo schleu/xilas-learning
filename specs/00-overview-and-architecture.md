@@ -44,6 +44,7 @@ flowchart LR
 ```text
 xilas-learning/
 ├── README.md
+├── vercel.json                         # Rewrites SPA (fallback de rotas para /index.html na Vercel)
 ├── specs/                              # Especificações SDD
 │   ├── 00-overview-and-architecture.md
 │   ├── 01-database-schema.md
@@ -94,3 +95,4 @@ xilas-learning/
 | Scripts de IA | Supabase Edge Functions com interface agnóstica + fallback | Evita vendor lock-in, suporta `LLM_PRIMARY_*`/`LLM_FALLBACK_*` e cadeia resiliente OpenRouter |
 | Automação CLI | Scripts `db:*`, `secrets:push` e `functions:deploy` no `package.json` | Padronização operacional alinhada ao `xilas-finance` |
 | Gamificação | Ranking global + evolução pessoal | Combina motivação competitiva e acompanhamento individual |
+| Hospedagem / Roteamento SPA | Vercel + `vercel.json` (`rewrites` → `/index.html`) | Evita 404 em deep links (ex.: `/estudo`) e reloads de rotas client-side do React Router |

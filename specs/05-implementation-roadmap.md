@@ -54,3 +54,6 @@ A implementação foi executada em **fases incrementais**, validadas contra as e
 - [x] **7.7 LLMs e Configurações:** adicionar envs do Gemini/Groq/OpenRouter/DeepSeek em `.env.example` e `_shared/ai/factory.ts`, criar Edge Function `list-llm-providers`, roteamento `createAIProviderForTask` nas Edge Functions e tela `/configuracoes`.
 - [x] **7.8 Extração PDF Inteligente:** aprimorar `extract-pdf-questions` para detecção híbrida (heurística + fallback IA) de matéria e assunto (com chunking para provas completas) e validar contra os layouts das provas de referência.
 - [x] **7.9 Verificação v2:** `npm run typecheck`, `npm test` (13/13 passando), `npm run build` e conferência de `CA-07` a `CA-14`.
+
+## Manutenção e Deploy (Vercel)
+- [x] Configurar fallback SPA em `vercel.json` (`rewrites` → `/index.html`) para suportar acesso direto (deep links) e reload em rotas client-side como `/estudo`, conforme [`specs/00-overview-and-architecture.md`](00-overview-and-architecture.md) e [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md).

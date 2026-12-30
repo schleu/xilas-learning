@@ -28,6 +28,13 @@
 | `/configuracoes` | Configurações de IA (LLMs) | Privada | Seleção individual da LLM por função (`scrape_concurso`, `extract_concurso_pdf`, `generate_activity`, `generate_questions`, `evaluate_written`, `extract_questions_pdf`) |
 | `/perfil` | Perfil e Preferências | Privada | Nome de exibição, avatar, toggle de visibilidade no ranking global, **escolha das atividades habilitadas para jogar**, tema |
 
+### 2.1 Roteamento SPA e Deploy (Deep Links e Reload)
+
+- Todas as rotas do aplicativo são resolvidas no cliente via `createBrowserRouter` (`src/app/router.tsx`).
+- Para suportar acesso direto (deep links, ex.: `/estudo`, `/estudo/:materiaId`, `/concursos/:id`) e recarregamento de página (`F5`) na hospedagem estática da **Vercel**, o arquivo `vercel.json` na raiz do repositório deve declarar o rewrite de fallback (`"source": "/(.*)"` → `"destination": "/index.html"`).
+- Na Vercel, arquivos estáticos existentes em `dist/` (como `/assets/*`) têm precedência sobre `rewrites`, enquanto rotas client-side carregam `/index.html` e respeitam o `ProtectedLayout` (redirecionando para `/login` quando não autenticado).
+- **Critério de aceite (`CA-SPA-01`):** acessar diretamente qualquer rota válida do Mapa de Rotas (como `/estudo`) ou recarregar a página em produção não deve retornar HTTP `404` do servidor estático; deve carregar a SPA e exibir a rota correspondente (ou `/login` se sem sessão).
+
 ## 3. Fluxos Críticos de Tela
 
 ### 3.1 Fluxo: Adicionar Concurso via Link
