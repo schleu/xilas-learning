@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -93,6 +93,44 @@ export function AppShell() {
       return next;
     });
   };
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
+    const mediaQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(min-width: 768px)")
+        : null;
+    const handleMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileOpen(false);
+    };
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === "function") {
+        mediaQuery.addEventListener("change", handleMediaChange);
+      } else if (typeof mediaQuery.addListener === "function") {
+        mediaQuery.addListener(handleMediaChange);
+      }
+    }
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === "function") {
+          mediaQuery.removeEventListener("change", handleMediaChange);
+        } else if (typeof mediaQuery.removeListener === "function") {
+          mediaQuery.removeListener(handleMediaChange);
+        }
+      }
+    };
+  }, [mobileOpen]);
 
   return (
     <div className="flex min-h-screen bg-background">
@@ -233,10 +271,13 @@ export function AppShell() {
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b bg-card px-4 md:hidden">
           <XilasLogo />
           <Button
+            type="button"
             variant="ghost"
             size="icon"
             onClick={() => setMobileOpen((v) => !v)}
-            aria-label="Abrir menu"
+            aria-expanded={mobileOpen}
+            aria-controls="mobile-main-menu"
+            aria-label={mobileOpen ? "Fechar menu" : "Abrir menu"}
           >
             {mobileOpen ? (
               <X className="h-5 w-5" />
@@ -247,36 +288,55 @@ export function AppShell() {
         </header>
 
         {mobileOpen && (
-          <nav className="border-b bg-card p-3 space-y-1 md:hidden">
-            {navItems.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.end}
+          <div
+            id="mobile-main-menu"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Menu principal"
+            className="fixed inset-0 z-50 flex h-dvh w-full flex-col bg-card md:hidden"
+          >
+            <div className="flex h-14 shrink-0 items-center justify-between border-b px-4">
+              <XilasLogo />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
                 onClick={() => setMobileOpen(false)}
-                className={({ isActive }) =>
-                  cn(
-                    "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium",
-                    isActive
-                      ? "bg-primary text-primary-foreground"
-                      : "text-muted-foreground hover:bg-accent",
-                  )
-                }
+                aria-label="Fechar menu"
               >
-                <item.icon className="h-4 w-4" />
-                {item.label}
-              </NavLink>
-            ))}
-            <div className="mt-2 border-t pt-2 space-y-2">
-              <div className="truncate px-3 text-xs text-muted-foreground">
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+            <nav className="flex-1 space-y-1.5 overflow-y-auto p-4">
+              {navItems.map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  end={item.end}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    cn(
+                      "flex items-center gap-3 rounded-lg px-3.5 py-3 text-base font-medium transition-colors",
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                    )
+                  }
+                >
+                  <item.icon className="h-5 w-5 shrink-0" />
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+            <div className="shrink-0 space-y-3 border-t p-4">
+              <div className="truncate px-1 text-xs text-muted-foreground">
                 {userNickname ? `@${userNickname}` : "Modo local"}
               </div>
-              <div className="flex items-center gap-2 px-1">
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   variant="outline"
-                  size="sm"
-                  className="flex-1"
+                  className="h-10 flex-1"
                   onClick={toggleTheme}
                   aria-label={dark ? "Tema Claro" : "Tema Escuro"}
                 >
@@ -290,7 +350,7 @@ export function AppShell() {
                 <Button
                   type="button"
                   variant="ghost"
-                  size="sm"
+                  className="h-10"
                   onClick={handleSignOut}
                   disabled={signingOut}
                   aria-label="Sair"
@@ -300,7 +360,7 @@ export function AppShell() {
                 </Button>
               </div>
             </div>
-          </nav>
+          </div>
         )}
 
         <main className="flex-1 p-4 md:p-8">

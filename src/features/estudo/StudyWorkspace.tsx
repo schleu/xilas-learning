@@ -11,7 +11,10 @@ import {
   ExternalLink,
   FileText,
   Library,
+  ListTree,
   Loader2,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
   Play,
   Plus,
@@ -68,6 +71,7 @@ import {
 } from "@/lib/edgeFunctions";
 import { hasAssuntoStudyContent } from "@/lib/studyContext";
 import { supabase } from "@/lib/supabase";
+import { cn } from "@/lib/utils";
 import type {
   Assunto,
   AtividadeNivel,
@@ -80,6 +84,8 @@ import type {
   StudyReference,
   StudyReferenceTipo,
 } from "@/types/database";
+
+const CONTENT_LIST_STORAGE_KEY = "xilas_study_content_list_collapsed";
 
 const NIVEIS: AtividadeNivel[] = [
   "iniciante",
@@ -188,6 +194,69 @@ export function StudyWorkspace({
   const [collapsedMaterias, setCollapsedMaterias] = useState<
     Record<string, boolean>
   >({});
+  const [desktopListCollapsed, setDesktopListCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(CONTENT_LIST_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const [mobileListOpen, setMobileListOpen] = useState(false);
+
+  const toggleDesktopListCollapsed = () => {
+    setDesktopListCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(CONTENT_LIST_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage failures
+      }
+      return next;
+    });
+  };
+
+  const handleSelectAssunto = (assuntoId: string) => {
+    onSelectAssunto(assuntoId);
+    setMobileListOpen(false);
+  };
+
+  useEffect(() => {
+    if (!mobileListOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileListOpen(false);
+    };
+    window.addEventListener("keydown", handleKeyDown);
+
+    const mediaQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(min-width: 1024px)")
+        : null;
+    const handleMediaChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileListOpen(false);
+    };
+    if (mediaQuery) {
+      if (typeof mediaQuery.addEventListener === "function") {
+        mediaQuery.addEventListener("change", handleMediaChange);
+      } else if (typeof mediaQuery.addListener === "function") {
+        mediaQuery.addListener(handleMediaChange);
+      }
+    }
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+      if (mediaQuery) {
+        if (typeof mediaQuery.removeEventListener === "function") {
+          mediaQuery.removeEventListener("change", handleMediaChange);
+        } else if (typeof mediaQuery.removeListener === "function") {
+          mediaQuery.removeListener(handleMediaChange);
+        }
+      }
+    };
+  }, [mobileListOpen]);
 
   // Manual editing state
   const [isEditing, setIsEditing] = useState(false);
@@ -646,7 +715,7 @@ export function StudyWorkspace({
       setNewAssuntoDesc("");
       invalidateAssuntoQueries();
       queryClient.invalidateQueries({ queryKey: ["estudo-counts"] });
-      onSelectAssunto(createdId);
+      handleSelectAssunto(createdId);
       toast.success("Assunto adicionado!");
     },
     onError: (err) => {
@@ -800,9 +869,9 @@ export function StudyWorkspace({
       )}
 
       {/* Layout de 2 colunas: Conteúdo (Esquerda) + Lista do Conteúdo (Direita) */}
-      <div className="grid items-start gap-6 lg:grid-cols-12">
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         {/* ÁREA DO CONTEÚDO DO ASSUNTO (ESQUERDA) */}
-        <section className="order-2 space-y-4 lg:order-1 lg:col-span-8">
+        <section className="order-2 min-w-0 flex-1 space-y-4 lg:order-1">
           {!selectedAssunto || !selectedMateria ? (
             <Card className="border-dashed">
               <CardContent className="flex flex-col items-center justify-center py-14 text-center">
@@ -1570,16 +1639,140 @@ export function StudyWorkspace({
           )}
         </section>
 
-        {/* LISTA DO CONTEÚDO (DIREITA) */}
-        <aside className="order-1 lg:order-2 lg:sticky lg:top-6 lg:col-span-4">
+        {/* GATILHO RETRÁTIL DA LISTA DO CONTEÚDO (MOBILE) */}
+        <div className="order-1 lg:hidden">
           <Card>
-            <CardHeader className="space-y-3 pb-3">
+            <button
+              type="button"
+              onClick={() => setMobileListOpen(true)}
+              aria-expanded={mobileListOpen}
+              aria-controls="study-content-list-panel"
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-4 py-3 text-left transition-colors hover:bg-accent/40"
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <ListTree className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate text-sm font-semibold">
+                  Lista do Conteúdo
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                <Badge variant="secondary" className="text-[11px] font-normal">
+                  {materias.length}{" "}
+                  {materias.length === 1 ? "matéria" : "matérias"} •{" "}
+                  {assuntos.length}{" "}
+                  {assuntos.length === 1 ? "assunto" : "assuntos"}
+                </Badge>
+                <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+              </span>
+            </button>
+          </Card>
+        </div>
+
+        {/* BARRA LATERAL RETRÁTIL DA LISTA DO CONTEÚDO (DESKTOP) */}
+        {desktopListCollapsed && (
+          <aside className="hidden lg:order-2 lg:sticky lg:top-6 lg:block lg:w-12 lg:shrink-0">
+            <Card className="flex flex-col items-center gap-3 py-3">
+              <Tooltip content="Expandir lista do conteúdo" side="left">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 text-muted-foreground"
+                  onClick={toggleDesktopListCollapsed}
+                  aria-label="Expandir lista do conteúdo"
+                  aria-expanded={false}
+                  aria-controls="study-content-list-panel"
+                >
+                  <PanelRightOpen className="h-4 w-4" />
+                </Button>
+              </Tooltip>
+              <button
+                type="button"
+                onClick={toggleDesktopListCollapsed}
+                aria-label="Abrir lista do conteúdo"
+                className="flex cursor-pointer flex-col items-center gap-2 py-1 text-muted-foreground transition-colors hover:text-foreground"
+              >
+                <span className="[writing-mode:vertical-rl] rotate-180 text-xs font-semibold tracking-wide">
+                  Lista do Conteúdo
+                </span>
+                <Badge
+                  variant="secondary"
+                  className="px-1.5 py-0 text-[10px] font-normal"
+                >
+                  {assuntos.length}
+                </Badge>
+              </button>
+            </Card>
+          </aside>
+        )}
+
+        {/* LISTA DO CONTEÚDO (DIREITA / TELA CHEIA NO MOBILE) */}
+        {(mobileListOpen || !desktopListCollapsed) && (
+        <aside
+          id="study-content-list-panel"
+          {...(mobileListOpen
+            ? {
+                role: "dialog",
+                "aria-modal": true,
+                "aria-label": "Lista do Conteúdo",
+              }
+            : {})}
+          className={cn(
+            mobileListOpen
+              ? "fixed inset-0 z-40 flex h-dvh w-full flex-col bg-card"
+              : "hidden",
+            desktopListCollapsed
+              ? "lg:hidden"
+              : "lg:order-2 lg:sticky lg:top-6 lg:right-auto lg:bottom-auto lg:left-auto lg:z-auto lg:block lg:h-auto lg:w-[340px] lg:shrink-0 lg:bg-transparent xl:w-[370px]",
+          )}
+        >
+          <Card
+            className={cn(
+              mobileListOpen &&
+                "flex h-full flex-col rounded-none border-0 shadow-none lg:block lg:h-auto lg:rounded-xl lg:border lg:shadow-xs",
+            )}
+          >
+            <CardHeader
+              className={cn(
+                "shrink-0 space-y-3 pb-3",
+                mobileListOpen &&
+                  "border-b px-4 pt-4 lg:border-b-0 lg:px-6 lg:pt-6",
+              )}
+            >
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base">Lista do Conteúdo</CardTitle>
-                <Badge variant="secondary" className="text-[11px] font-normal">
-                  {materias.length} {materias.length === 1 ? "matéria" : "matérias"} •{" "}
-                  {assuntos.length} {assuntos.length === 1 ? "assunto" : "assuntos"}
-                </Badge>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Badge variant="secondary" className="text-[11px] font-normal">
+                    {materias.length}{" "}
+                    {materias.length === 1 ? "matéria" : "matérias"} •{" "}
+                    {assuntos.length}{" "}
+                    {assuntos.length === 1 ? "assunto" : "assuntos"}
+                  </Badge>
+                  <Tooltip content="Recolher lista" side="left">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="hidden h-7 w-7 text-muted-foreground lg:inline-flex"
+                      onClick={toggleDesktopListCollapsed}
+                      aria-label="Recolher lista do conteúdo"
+                      aria-expanded={true}
+                      aria-controls="study-content-list-panel"
+                    >
+                      <PanelRightClose className="h-4 w-4" />
+                    </Button>
+                  </Tooltip>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-8 w-8 text-muted-foreground lg:hidden"
+                    onClick={() => setMobileListOpen(false)}
+                    aria-label="Fechar lista do conteúdo"
+                  >
+                    <X className="h-5 w-5" />
+                  </Button>
+                </div>
               </div>
               <div className="relative">
                 <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -1592,7 +1785,14 @@ export function StudyWorkspace({
               </div>
             </CardHeader>
 
-            <CardContent className="max-h-[calc(100vh-14rem)] space-y-3 overflow-y-auto pr-2">
+            <CardContent
+              className={cn(
+                "space-y-3 overflow-y-auto",
+                mobileListOpen
+                  ? "flex-1 px-4 py-4 lg:max-h-[calc(100vh-14rem)] lg:flex-none lg:px-6 lg:pt-0 lg:pr-2 lg:pb-6"
+                  : "max-h-[calc(100vh-14rem)] pr-2",
+              )}
+            >
               {filteredGroups.length === 0 && filteredUnlinked.length === 0 ? (
                 <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
                   {search.trim()
@@ -1659,7 +1859,7 @@ export function StudyWorkspace({
                                   <button
                                     key={assunto.id}
                                     type="button"
-                                    onClick={() => onSelectAssunto(assunto.id)}
+                                    onClick={() => handleSelectAssunto(assunto.id)}
                                     className={`flex w-full cursor-pointer items-start justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${
                                       isSelected
                                         ? "border-primary bg-primary/10 font-medium text-primary"
@@ -1868,6 +2068,7 @@ export function StudyWorkspace({
             </CardContent>
           </Card>
         </aside>
+        )}
       </div>
 
       {/* Modal de Configuração da Geração de Atividades com IA */}
