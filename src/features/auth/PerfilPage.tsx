@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Save } from "lucide-react";
+import { AlertTriangle, Loader2, Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,12 +11,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/ui/password-input";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/features/auth/AuthContext";
+import {
+  canConfirmAccountDeletion,
+  performDeleteAccount,
+} from "@/features/auth/deleteAccount";
 import { getUserNickname } from "@/features/auth/nickname";
-import { supabase } from "@/lib/supabase";
+import { deleteAccount } from "@/lib/edgeFunctions";
+import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import {
   ALL_ATIVIDADE_TIPOS,
   type AtividadeTipo,
@@ -55,13 +70,17 @@ const ACTIVITY_OPTIONS: Array<{
 ];
 
 export function PerfilPage() {
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [displayName, setDisplayName] = useState("");
   const [showInRanking, setShowInRanking] = useState(true);
   const [enabledActivities, setEnabledActivities] =
     useState<AtividadeTipo[]>(ALL_ATIVIDADE_TIPOS);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [confirmText, setConfirmText] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
 
   const { data: profile } = useQuery({
     queryKey: ["profile", user?.id],
@@ -125,10 +144,51 @@ export function PerfilPage() {
     onError: (err) => toast.error((err as Error).message),
   });
 
+  const currentNickname = getUserNickname(user, profile?.nickname);
+  const canConfirmDelete = canConfirmAccountDeletion({
+    expectedNickname: currentNickname,
+    confirmationText: confirmText,
+    password: deletePassword,
+  });
+
+  const deleteAccountMutation = useMutation({
+    mutationFn: () =>
+      performDeleteAccount({
+        isConfigured: isSupabaseConfigured,
+        password: deletePassword,
+        deleteAccountRemote: (password) => deleteAccount({ password }),
+        signOutLocal: signOut,
+        clearQueryCache: () => queryClient.clear(),
+      }),
+    onSuccess: () => {
+      setDeleteModalOpen(false);
+      setConfirmText("");
+      setDeletePassword("");
+      toast.success("Sua conta foi excluída permanentemente.");
+      navigate("/login", { replace: true });
+    },
+    onError: (err) => toast.error((err as Error).message),
+  });
+
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     if (!displayName.trim()) return;
     updateProfile.mutate();
+  };
+
+  const handleDeleteModalOpenChange = (open: boolean) => {
+    if (deleteAccountMutation.isPending) return;
+    setDeleteModalOpen(open);
+    if (!open) {
+      setConfirmText("");
+      setDeletePassword("");
+    }
+  };
+
+  const handleDeleteSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canConfirmDelete || deleteAccountMutation.isPending) return;
+    deleteAccountMutation.mutate();
   };
 
   return (
@@ -229,6 +289,102 @@ export function PerfilPage() {
           Salvar Alterações
         </Button>
       </form>
+
+      <Card className="border-destructive/40">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base text-destructive">
+            <AlertTriangle className="h-4 w-4" />
+            Zona de Perigo
+          </CardTitle>
+          <CardDescription>
+            Excluir sua conta remove permanentemente seu perfil, concursos,
+            matérias, assuntos, atividades, histórico de sessões e pontos do
+            ranking. Essa ação não pode ser desfeita.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button
+            type="button"
+            variant="destructive"
+            onClick={() => handleDeleteModalOpenChange(true)}
+            disabled={!isSupabaseConfigured}
+          >
+            <Trash2 className="h-4 w-4" />
+            Excluir minha conta
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Dialog
+        open={deleteModalOpen}
+        onOpenChange={handleDeleteModalOpenChange}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Excluir conta permanentemente</DialogTitle>
+            <DialogDescription>
+              Esta ação é irreversível. Todos os seus dados de estudo, histórico
+              e pontuação serão apagados permanentemente.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleDeleteSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="delete-confirm-nickname">
+                {currentNickname
+                  ? `Digite @${currentNickname} para confirmar`
+                  : "Digite EXCLUIR para confirmar"}
+              </Label>
+              <Input
+                id="delete-confirm-nickname"
+                value={confirmText}
+                onChange={(e) => setConfirmText(e.target.value)}
+                placeholder={currentNickname ?? "EXCLUIR"}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                disabled={deleteAccountMutation.isPending}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="delete-confirm-password">
+                Confirme sua senha atual
+              </Label>
+              <PasswordInput
+                id="delete-confirm-password"
+                value={deletePassword}
+                onChange={(e) => setDeletePassword(e.target.value)}
+                placeholder="Sua senha atual"
+                autoComplete="current-password"
+                disabled={deleteAccountMutation.isPending}
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleDeleteModalOpenChange(false)}
+                disabled={deleteAccountMutation.isPending}
+              >
+                Cancelar
+              </Button>
+              <Button
+                type="submit"
+                variant="destructive"
+                disabled={!canConfirmDelete || deleteAccountMutation.isPending}
+              >
+                {deleteAccountMutation.isPending && (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                )}
+                Excluir conta permanentemente
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

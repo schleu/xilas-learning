@@ -204,6 +204,10 @@ export function authenticateWithNickname(payload: {
   return invokeFunction<NicknameAuthResult>("nickname-auth", payload);
 }
 
+export function deleteAccount(payload: { password: string }) {
+  return invokeFunction<{ deleted: boolean }>("delete-account", payload);
+}
+
 export function generateStudyContent(payload: {
   concurso_titulo?: string;
   banca_examinadora?: string;
