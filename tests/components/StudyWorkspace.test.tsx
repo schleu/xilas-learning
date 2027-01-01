@@ -3,44 +3,14 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StudyWorkspace } from "@/features/estudo/StudyWorkspace";
-import { ALL_ATIVIDADE_TIPOS, type Assunto, type Materia } from "@/types/database";
-
-vi.mock("sonner", () => ({
-  toast: {
-    success: vi.fn(),
-    error: vi.fn(),
-    warning: vi.fn(),
-  },
-}));
-
-vi.mock("@/features/auth/AuthContext", () => ({
-  useAuth: () => ({
-    user: { id: "u1" },
-    signOut: vi.fn().mockResolvedValue(undefined),
-  }),
-}));
-
-vi.mock("@/lib/supabase", () => ({
-  supabase: {
-    from: () => ({
-      update: () => ({ eq: vi.fn().mockResolvedValue({ error: null }) }),
-      insert: () => ({
-        select: () => ({
-          single: vi.fn().mockResolvedValue({ data: { id: "a3" }, error: null }),
-        }),
-      }),
-    }),
-  },
-}));
-
-vi.mock("@/lib/edgeFunctions", () => ({
-  generateActivityContent: vi.fn(),
-  generateStudyContent: vi.fn(),
-}));
+import {
+  ALL_ATIVIDADE_TIPOS,
+  type Assunto,
+  type Materia,
+} from "@/types/database";
 
 const MATERIA: Materia = {
   id: "m1",
-  user_id: "u1",
   concurso_id: null,
   nome: "Direito Constitucional",
   descricao: null,
@@ -53,7 +23,6 @@ const ASSUNTOS: Assunto[] = [
   {
     id: "a1",
     materia_id: "m1",
-    user_id: "u1",
     titulo: "Princípios Fundamentais",
     descricao: "Arts. 1º a 4º",
     resumo: "Resumo inicial",
@@ -66,7 +35,6 @@ const ASSUNTOS: Assunto[] = [
   {
     id: "a2",
     materia_id: "m1",
-    user_id: "u1",
     titulo: "Direitos e Garantias Individuais",
     descricao: "Art. 5º",
     resumo: "Resumo 2",
@@ -102,8 +70,6 @@ function renderWorkspace(onSelectAssunto = vi.fn()) {
           selectedAssunto={ASSUNTOS[0]}
           onSelectAssunto={onSelectAssunto}
           getMateriaHref={(id) => `/estudo/${id}`}
-          invalidateKeysOnAssuntoChange={[]}
-          invalidateKeysOnActivityChange={[]}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -112,11 +78,25 @@ function renderWorkspace(onSelectAssunto = vi.fn()) {
   return { onSelectAssunto };
 }
 
-describe("StudyWorkspace Lista do Conteúdo", () => {
+describe("StudyWorkspace (modo estudante + Lista do Conteúdo)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     document.body.style.overflow = "";
+  });
+
+  it("nao exibe controles de edicao ou geracao com IA", () => {
+    renderWorkspace();
+
+    expect(
+      screen.queryByRole("button", { name: /Editar/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Gerar com IA/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Novo assunto/i }),
+    ).not.toBeInTheDocument();
   });
 
   it("recolhe e expande no desktop persistindo estado no localStorage", () => {
@@ -129,9 +109,9 @@ describe("StudyWorkspace Lista do Conteúdo", () => {
 
     fireEvent.click(collapseBtn);
 
-    expect(
-      localStorage.getItem("xilas_study_content_list_collapsed"),
-    ).toBe("true");
+    expect(localStorage.getItem("xilas_study_content_list_collapsed")).toBe(
+      "true",
+    );
     expect(
       screen.queryByRole("button", { name: "Recolher lista do conteúdo" }),
     ).not.toBeInTheDocument();
@@ -143,9 +123,9 @@ describe("StudyWorkspace Lista do Conteúdo", () => {
 
     fireEvent.click(expandBtn);
 
-    expect(
-      localStorage.getItem("xilas_study_content_list_collapsed"),
-    ).toBe("false");
+    expect(localStorage.getItem("xilas_study_content_list_collapsed")).toBe(
+      "false",
+    );
     expect(
       screen.getByRole("button", { name: "Recolher lista do conteúdo" }),
     ).toBeInTheDocument();

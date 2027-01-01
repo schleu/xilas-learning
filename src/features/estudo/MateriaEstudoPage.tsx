@@ -11,7 +11,6 @@ import { supabase } from "@/lib/supabase";
 import {
   ALL_ATIVIDADE_TIPOS,
   type Assunto,
-  type Concurso,
   type Flashcard,
   type Flipcard,
   type Materia,
@@ -50,23 +49,6 @@ export function MateriaEstudoPage() {
   const materia = resolvedMateria.item;
   const materiaId = materia?.id;
   const canonicalMateriaSlug = resolvedMateria.slug;
-
-  const { data: linkedConcurso } = useQuery({
-    queryKey: ["concurso-summary", materia?.concurso_id],
-    enabled: Boolean(materia?.concurso_id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("concursos")
-        .select("id, titulo, banca_examinadora")
-        .eq("id", materia!.concurso_id!)
-        .maybeSingle();
-      if (error) return null;
-      return data as Pick<
-        Concurso,
-        "id" | "titulo" | "banca_examinadora"
-      > | null;
-    },
-  });
 
   const { data: assuntos = [], isLoading: loadingAssuntos } = useQuery({
     queryKey: ["assuntos", materiaId],
@@ -246,11 +228,9 @@ export function MateriaEstudoPage() {
       }
       headerActions={
         <Button variant="outline" size="sm" asChild>
-          <Link to={backHref}>Gerenciar Matéria</Link>
+          <Link to={backHref}>Ver Matéria</Link>
         </Button>
       }
-      concursoTitulo={linkedConcurso?.titulo ?? ""}
-      bancaExaminadora={linkedConcurso?.banca_examinadora ?? ""}
       materias={[materia]}
       assuntos={assuntos}
       flashcards={flashcards}
@@ -260,12 +240,6 @@ export function MateriaEstudoPage() {
       selectedAssunto={selectedAssunto}
       onSelectAssunto={handleSelectAssunto}
       getMateriaHref={() => backHref}
-      invalidateKeysOnAssuntoChange={[["assuntos", materiaId]]}
-      invalidateKeysOnActivityChange={[
-        ["flashcards", materiaId],
-        ["flipcards", materiaId],
-        ["questoes", materiaId],
-      ]}
       emptyStateExtraActions={
         <Button variant="outline" asChild>
           <Link to={backHref}>Voltar para a Matéria</Link>

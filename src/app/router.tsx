@@ -41,10 +41,6 @@ const concursoDetailPage = lazyPage(
   () => import("@/features/concursos/ConcursoDetailPage"),
   "ConcursoDetailPage",
 );
-const concursoFormPage = lazyPage(
-  () => import("@/features/concursos/ConcursoFormPage"),
-  "ConcursoFormPage",
-);
 const concursoEstudoPage = lazyPage(
   () => import("@/features/concursos/ConcursoEstudoPage"),
   "ConcursoEstudoPage",
@@ -127,9 +123,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: dashboardPage },
       { path: "concursos", element: concursosPage },
-      { path: "concursos/novo", element: concursoFormPage },
       { path: "concursos/:concursoSlug", element: concursoDetailPage },
-      { path: "concursos/:concursoSlug/editar", element: concursoFormPage },
       { path: "concursos/:concursoSlug/estudar", element: concursoEstudoPage },
       {
         path: "concursos/:concursoSlug/estudar/:assuntoSlug",

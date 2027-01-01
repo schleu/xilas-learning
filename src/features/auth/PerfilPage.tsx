@@ -297,9 +297,10 @@ export function PerfilPage() {
             Zona de Perigo
           </CardTitle>
           <CardDescription>
-            Excluir sua conta remove permanentemente seu perfil, concursos,
-            matérias, assuntos, atividades, histórico de sessões e pontos do
-            ranking. Essa ação não pode ser desfeita.
+            Excluir sua conta remove permanentemente seu perfil, inscrições,
+            progresso nos tópicos, histórico de sessões e pontos do ranking. O
+            catálogo geral de estudos não é afetado. Essa ação não pode ser
+            desfeita.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -323,8 +324,9 @@ export function PerfilPage() {
           <DialogHeader>
             <DialogTitle>Excluir conta permanentemente</DialogTitle>
             <DialogDescription>
-              Esta ação é irreversível. Todos os seus dados de estudo, histórico
-              e pontuação serão apagados permanentemente.
+              Esta ação é irreversível. Seu perfil, inscrições, progresso,
+              histórico de sessões e pontuação serão apagados permanentemente,
+              sem afetar o catálogo geral de conteúdos.
             </DialogDescription>
           </DialogHeader>
 

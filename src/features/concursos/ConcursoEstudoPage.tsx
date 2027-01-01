@@ -1,8 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Building2, Calendar } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -42,13 +41,7 @@ export function ConcursoEstudoPage() {
   }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
   const { user } = useAuth();
-
-  const [togglingConteudoId, setTogglingConteudoId] = useState<string | null>(
-    null,
-  );
-  const [preparingAllIa, setPreparingAllIa] = useState(false);
 
   const legacyAssuntoParam = searchParams.get("assunto") ?? "";
 
@@ -300,72 +293,6 @@ export function ConcursoEstudoPage() {
     navigate,
   ]);
 
-  const handleTogglePrepararIa = async (item: ConteudoProgramatico) => {
-    const nextValue = !item.preparar_ia;
-    setTogglingConteudoId(item.id);
-    try {
-      const { error } = await supabase
-        .from("conteudos_programaticos")
-        .update({
-          preparar_ia: nextValue,
-          preparar_ia_solicitado_em: nextValue ? new Date().toISOString() : null,
-        })
-        .eq("id", item.id);
-      if (error) throw error;
-
-      await queryClient.invalidateQueries({
-        queryKey: ["concurso-estudo-conteudos", id],
-      });
-      toast.success(
-        nextValue
-          ? `"${item.titulo}" sinalizado para a IA (Antigravity) preparar!`
-          : `Solicitação de preparo removida para "${item.titulo}".`,
-      );
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Erro ao atualizar flag de preparo para IA.",
-      );
-    } finally {
-      setTogglingConteudoId(null);
-    }
-  };
-
-  const handlePrepararTodosIa = async () => {
-    const pendingIds = unlinkedConteudos
-      .filter((c) => !c.preparar_ia)
-      .map((c) => c.id);
-    if (pendingIds.length === 0) return;
-
-    setPreparingAllIa(true);
-    try {
-      const { error } = await supabase
-        .from("conteudos_programaticos")
-        .update({
-          preparar_ia: true,
-          preparar_ia_solicitado_em: new Date().toISOString(),
-        })
-        .in("id", pendingIds);
-      if (error) throw error;
-
-      await queryClient.invalidateQueries({
-        queryKey: ["concurso-estudo-conteudos", id],
-      });
-      toast.success(
-        `${pendingIds.length} conteúdo(s) sinalizado(s) para a IA (Antigravity) preparar!`,
-      );
-    } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : "Erro ao sinalizar conteúdos para a IA.",
-      );
-    } finally {
-      setPreparingAllIa(false);
-    }
-  };
-
   const handleSelectAssunto = (assuntoId: string) => {
     const nextSlug = assuntoSlugMap.get(assuntoId) ?? assuntoId;
     navigate(
@@ -420,15 +347,6 @@ export function ConcursoEstudoPage() {
           )}
         </>
       }
-      headerActions={
-        <Button variant="outline" size="sm" asChild>
-          <Link to={`/concursos/${canonicalConcursoSlug ?? concurso.id}/editar`}>
-            Editar Concurso
-          </Link>
-        </Button>
-      }
-      concursoTitulo={concurso.titulo}
-      bancaExaminadora={concurso.banca_examinadora ?? ""}
       materias={materias}
       assuntos={assuntos}
       flashcards={activityData?.flashcards ?? []}
@@ -440,25 +358,12 @@ export function ConcursoEstudoPage() {
       getMateriaHref={(mid) =>
         `/estudo/${allMateriaSlugMap.get(mid) ?? mid}`
       }
-      invalidateKeysOnAssuntoChange={[["concurso-estudo-assuntos", id]]}
-      invalidateKeysOnActivityChange={[["concurso-estudo-atividades", id]]}
-      emptyStateExtraActions={
-        <>
-          <Button variant="outline" asChild>
-            <Link to={`/concursos/${canonicalConcursoSlug ?? concurso.id}/editar`}>
-              Editar Concurso
-            </Link>
-          </Button>
-          <Button variant="outline" asChild>
-            <Link to="/estudo">Ir para Estudo</Link>
-          </Button>
-        </>
-      }
       unlinkedConteudos={unlinkedConteudos}
-      onTogglePrepararIa={handleTogglePrepararIa}
-      onPrepararTodosIa={handlePrepararTodosIa}
-      togglingConteudoId={togglingConteudoId}
-      preparingAllIa={preparingAllIa}
+      emptyStateExtraActions={
+        <Button variant="outline" asChild>
+          <Link to="/estudo">Ir para Estudo</Link>
+        </Button>
+      }
     />
   );
 }

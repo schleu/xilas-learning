@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMarkdownBlocks } from "@/components/ui/study-markdown";
 import {
-  buildAssuntosFromConteudoProgramatico,
   filterConcursoStudyContent,
   isSafeHttpUrl,
   normalizeStudyReferences,
@@ -11,7 +10,6 @@ import type { Assunto, ConteudoProgramatico, Materia } from "@/types/database";
 
 const makeMateria = (id: string, nome: string): Materia => ({
   id,
-  user_id: "u1",
   concurso_id: "c1",
   nome,
   descricao: null,
@@ -28,7 +26,6 @@ const makeAssunto = (
 ): Assunto => ({
   id,
   materia_id: materiaId,
-  user_id: "u1",
   titulo,
   descricao,
   ordem: 0,
@@ -43,12 +40,10 @@ const makeConteudo = (
 ): ConteudoProgramatico => ({
   id,
   concurso_id: "c1",
-  user_id: "u1",
   tipo: "especifico",
   titulo,
   descricao,
   materia_id: null,
-  concluido: false,
   ordem: 0,
   created_at: "2026-01-01T00:00:00Z",
 });
@@ -189,32 +184,5 @@ describe("filterConcursoStudyContent", () => {
     const res2 = filterConcursoStudyContent(groups, unlinked, "atualidades");
     expect(res2.groups).toHaveLength(0);
     expect(res2.unlinkedConteudos.map((c) => c.id)).toEqual(["cp1"]);
-  });
-});
-
-describe("buildAssuntosFromConteudoProgramatico", () => {
-  it("splits numbered edital descriptions into multiple assuntos", () => {
-    const result = buildAssuntosFromConteudoProgramatico({
-      titulo: "Língua Portuguesa",
-      descricao:
-        "1 Compreensão e interpretação de textos. 2 Ortografia oficial. 3 Emprego de crase.",
-    });
-    expect(result.length).toBe(3);
-    expect(result[0]!.titulo).toContain("Compreensão e interpretação");
-    expect(result[2]!.titulo).toContain("Emprego de crase");
-  });
-
-  it("falls back to single assunto when description is empty or plain", () => {
-    expect(
-      buildAssuntosFromConteudoProgramatico({
-        titulo: "Ética no Serviço Público",
-        descricao: null,
-      }),
-    ).toEqual([
-      {
-        titulo: "Ética no Serviço Público",
-        descricao: "Ética no Serviço Público",
-      },
-    ]);
   });
 });

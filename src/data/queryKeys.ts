@@ -6,6 +6,9 @@ export const queryKeys = {
     all: ["concursos"] as const,
     detail: (idOrSlug: string) => ["concursos", "detail", idOrSlug] as const,
   },
+  userConcursos: (userId?: string) => ["user-concursos", userId] as const,
+  userConteudoProgress: (userId?: string, concursoId?: string) =>
+    ["user-conteudo-progress", userId, concursoId] as const,
   materias: {
     all: ["materias"] as const,
     byConcurso: (concursoId: string) =>

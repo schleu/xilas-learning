@@ -4,7 +4,6 @@ import type { Concurso } from "@/types/database";
 
 function makeConcurso(overrides: Partial<Concurso> & { id: string; titulo: string }): Concurso {
   return {
-    user_id: "u1",
     descricao: "",
     valor: null,
     data_prova: null,
@@ -12,7 +11,6 @@ function makeConcurso(overrides: Partial<Concurso> & { id: string; titulo: strin
     tempo_prova: null,
     data_inscricao_inicio: null,
     data_inscricao_fim: null,
-    inscricao_feita: false,
     edital_url: null,
     edital_resumo: null,
     criterios_desempate: null,

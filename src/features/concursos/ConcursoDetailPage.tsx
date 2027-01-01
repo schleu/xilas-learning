@@ -2,30 +2,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Banknote,
   BookOpen,
   Building2,
-  Calendar,
-  CalendarClock,
   CheckCircle2,
   Circle,
-  Clock,
-  ExternalLink,
-  Link2,
   Loader2,
-  Pencil,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ConcursoConteudosCard } from "@/features/concursos/ConcursoConteudosCard";
 import {
-  formatConcursoCurrency as formatCurrency,
-  formatConcursoDate as formatDate,
-  formatPeriodoInscricao,
-} from "@/features/concursos/concursoFormat";
+  listUserConcursos,
+  upsertUserConcursoInscricao,
+} from "@/data/userConcursos";
+import {
+  listUserConteudoProgress,
+  upsertUserConteudoConcluido,
+} from "@/data/userConteudoProgress";
+import { useAuth } from "@/features/auth/AuthContext";
+import { ConcursoConteudosCard } from "@/features/concursos/ConcursoConteudosCard";
+import { ConcursoInfoCards } from "@/features/concursos/ConcursoInfoCards";
 import {
   buildMateriaSlugMap,
   CONCURSO_RESERVED_SLUGS,
@@ -38,8 +36,12 @@ export function ConcursoDetailPage() {
   const { concursoSlug } = useParams<{ concursoSlug: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user } = useAuth();
   const pendingRef = useRef(false);
   const [isUpdatingInscricao, setIsUpdatingInscricao] = useState(false);
+  const [pendingConteudoId, setPendingConteudoId] = useState<string | null>(
+    null,
+  );
 
   const { data: allConcursos = [], isLoading: loadingConcursos } = useQuery({
     queryKey: ["concursos"],
@@ -51,6 +53,12 @@ export function ConcursoDetailPage() {
       if (error) throw error;
       return (data ?? []) as Concurso[];
     },
+  });
+
+  const { data: userConcursos = [] } = useQuery({
+    queryKey: ["user-concursos", user?.id],
+    enabled: Boolean(user?.id),
+    queryFn: () => listUserConcursos(user!.id),
   });
 
   const resolved = useMemo(
@@ -102,20 +110,37 @@ export function ConcursoDetailPage() {
     },
   });
 
+  const conteudos = detailData?.conteudos ?? [];
+  const conteudoIds = useMemo(() => conteudos.map((c) => c.id), [conteudos]);
+
+  const { data: conteudoProgress = [] } = useQuery({
+    queryKey: ["user-conteudo-progress", user?.id, id, conteudoIds.join(",")],
+    enabled: Boolean(user?.id) && conteudoIds.length > 0,
+    queryFn: () => listUserConteudoProgress(user!.id, conteudoIds),
+  });
+
+  const concluidoByConteudoId = useMemo(
+    () =>
+      new Map(conteudoProgress.map((row) => [row.conteudo_id, row.concluido])),
+    [conteudoProgress],
+  );
+
+  const inscricaoFeita = useMemo(() => {
+    if (!id) return false;
+    return Boolean(
+      userConcursos.find((uc) => uc.concurso_id === id)?.inscricao_feita,
+    );
+  }, [userConcursos, id]);
+
   const toggleInscricao = useMutation({
     mutationFn: async (nextValue: boolean) => {
-      if (!id) throw new Error("Concurso inválido.");
-      const { error } = await supabase
-        .from("concursos")
-        .update({ inscricao_feita: nextValue })
-        .eq("id", id);
-      if (error) throw error;
+      if (!user || !id) throw new Error("Usuário ou concurso inválido.");
+      await upsertUserConcursoInscricao(user.id, id, nextValue);
     },
     onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["concursos"] }),
-        queryClient.invalidateQueries({ queryKey: ["concurso", id] }),
-      ]);
+      await queryClient.invalidateQueries({
+        queryKey: ["user-concursos", user?.id],
+      });
       toast.success("Status de inscrição atualizado!");
     },
     onError: (err) => {
@@ -129,15 +154,43 @@ export function ConcursoDetailPage() {
     },
   });
 
+  const toggleConteudoProgress = useMutation({
+    mutationFn: async ({
+      conteudoId,
+      concluido,
+    }: {
+      conteudoId: string;
+      concluido: boolean;
+    }) => {
+      if (!user) throw new Error("Usuário não autenticado.");
+      await upsertUserConteudoConcluido(user.id, conteudoId, concluido);
+    },
+    onMutate: ({ conteudoId }) => {
+      setPendingConteudoId(conteudoId);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["user-conteudo-progress", user?.id, id],
+      });
+    },
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Erro ao atualizar progresso.",
+      );
+    },
+    onSettled: () => {
+      setPendingConteudoId(null);
+    },
+  });
+
   const handleToggleInscricao = () => {
-    if (!concurso || pendingRef.current || isUpdatingInscricao) return;
+    if (!user || !concurso || pendingRef.current || isUpdatingInscricao) return;
     pendingRef.current = true;
     setIsUpdatingInscricao(true);
-    toggleInscricao.mutate(!concurso.inscricao_feita);
+    toggleInscricao.mutate(!inscricaoFeita);
   };
 
   const concurso = detailData?.concurso ?? resolved.item ?? null;
-  const conteudos = detailData?.conteudos ?? [];
   const allMaterias = detailData?.allMaterias ?? [];
 
   const linkedMaterias = useMemo(
@@ -183,7 +236,12 @@ export function ConcursoDetailPage() {
     <div className="space-y-6">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="flex items-start gap-3">
-          <Button variant="ghost" size="icon" asChild className="mt-0.5 shrink-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            asChild
+            className="mt-0.5 shrink-0"
+          >
             <Link to="/concursos" aria-label="Voltar para Concursos">
               <ArrowLeft className="h-4 w-4" />
             </Link>
@@ -193,8 +251,8 @@ export function ConcursoDetailPage() {
               <h1 className="text-2xl font-bold tracking-tight">
                 {concurso.titulo}
               </h1>
-              <Badge variant={concurso.inscricao_feita ? "default" : "secondary"}>
-                {concurso.inscricao_feita ? "Inscrito" : "Inscrição pendente"}
+              <Badge variant={inscricaoFeita ? "default" : "secondary"}>
+                {inscricaoFeita ? "Inscrito" : "Inscrição pendente"}
               </Badge>
             </div>
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
@@ -209,17 +267,17 @@ export function ConcursoDetailPage() {
             type="button"
             variant="outline"
             size="sm"
-            disabled={isUpdatingInscricao}
+            disabled={isUpdatingInscricao || !user}
             onClick={handleToggleInscricao}
           >
             {isUpdatingInscricao ? (
               <Loader2 className="h-4 w-4 animate-spin" />
-            ) : concurso.inscricao_feita ? (
+            ) : inscricaoFeita ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             ) : (
               <Circle className="h-4 w-4" />
             )}
-            {concurso.inscricao_feita ? "Inscrição feita" : "Marcar inscrito"}
+            {inscricaoFeita ? "Inscrição feita" : "Marcar inscrito"}
           </Button>
           <Button size="sm" asChild>
             <Link to={`/concursos/${slugOrId}/estudar`}>
@@ -227,136 +285,10 @@ export function ConcursoDetailPage() {
               Estudar
             </Link>
           </Button>
-          <Button variant="outline" size="sm" asChild>
-            <Link to={`/concursos/${slugOrId}/editar`}>
-              <Pencil className="h-4 w-4" />
-              Editar
-            </Link>
-          </Button>
         </div>
       </div>
 
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Informações Principais</CardTitle>
-        </CardHeader>
-        <CardContent className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Calendar className="h-3.5 w-3.5 text-primary" />
-              Prova
-            </div>
-            <p className="mt-1 text-sm font-medium">
-              {formatDate(concurso.data_prova)}
-              {concurso.horario_prova ? ` (${concurso.horario_prova})` : ""}
-            </p>
-            {concurso.tempo_prova && (
-              <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                <Clock className="h-3 w-3" />
-                Duração: {concurso.tempo_prova}
-              </p>
-            )}
-          </div>
-
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <CalendarClock className="h-3.5 w-3.5 text-amber-500" />
-              Inscrição
-            </div>
-            <p className="mt-1 text-sm font-medium">
-              {formatPeriodoInscricao(
-                concurso.data_inscricao_inicio,
-                concurso.data_inscricao_fim,
-              )}
-            </p>
-          </div>
-
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Banknote className="h-3.5 w-3.5 text-emerald-600" />
-              Valor
-            </div>
-            <p className="mt-1 text-sm font-medium">
-              {formatCurrency(concurso.valor)}
-            </p>
-          </div>
-
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <ExternalLink className="h-3.5 w-3.5 text-primary" />
-              Edital
-            </div>
-            <p className="mt-1 text-sm font-medium">
-              {concurso.edital_url ? (
-                <a
-                  href={concurso.edital_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  Ver edital
-                </a>
-              ) : (
-                "-"
-              )}
-            </p>
-            {concurso.source_url && (
-              <a
-                href={concurso.source_url}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground hover:text-primary hover:underline"
-              >
-                <Link2 className="h-3 w-3" />
-                Página de origem
-              </a>
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {(concurso.descricao ||
-        concurso.criterios_desempate ||
-        concurso.edital_resumo) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {concurso.descricao && (
-            <Card className="md:col-span-2">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Descrição</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-line text-sm text-muted-foreground">
-                  {concurso.descricao}
-                </p>
-              </CardContent>
-            </Card>
-          )}
-          {concurso.criterios_desempate && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Critérios de Desempate</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-line text-sm text-muted-foreground">
-                  {concurso.criterios_desempate}
-                </p>
-              </CardContent>
-            </Card>
-          )}
-          {concurso.edital_resumo && (
-            <Card>
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Notas do Edital</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-line text-sm text-muted-foreground">
-                  {concurso.edital_resumo}
-                </p>
-              </CardContent>
-            </Card>
-          )}
-        </div>
-      )}
+      <ConcursoInfoCards concurso={concurso} />
 
       {linkedMaterias.length > 0 && (
         <Card>
@@ -368,7 +300,9 @@ export function ConcursoDetailPage() {
           <CardContent className="flex flex-wrap gap-2">
             {linkedMaterias.map((materia) => (
               <Button key={materia.id} variant="outline" size="sm" asChild>
-                <Link to={`/estudo/${materiaSlugMap.get(materia.id) ?? materia.id}`}>
+                <Link
+                  to={`/estudo/${materiaSlugMap.get(materia.id) ?? materia.id}`}
+                >
                   <span
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: materia.cor }}
@@ -385,6 +319,17 @@ export function ConcursoDetailPage() {
         conteudos={conteudos}
         materiaById={materiaById}
         materiaSlugMap={materiaSlugMap}
+        concluidoByConteudoId={concluidoByConteudoId}
+        pendingConteudoId={pendingConteudoId}
+        onToggleConcluido={
+          user
+            ? (conteudoId, nextValue) =>
+                toggleConteudoProgress.mutate({
+                  conteudoId,
+                  concluido: nextValue,
+                })
+            : undefined
+        }
       />
     </div>
   );

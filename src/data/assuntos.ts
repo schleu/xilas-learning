@@ -25,34 +25,3 @@ export async function getAssuntoById(id: string): Promise<Assunto | null> {
   if (error) throw error;
   return (data as Assunto | null) ?? null;
 }
-
-export async function updateAssunto(
-  id: string,
-  payload: Partial<
-    Pick<
-      Assunto,
-      | "codigo"
-      | "titulo"
-      | "descricao"
-      | "resumo"
-      | "conteudo_completo"
-      | "referencias"
-      | "ordem"
-    >
-  >,
-): Promise<Assunto> {
-  const { data, error } = await supabase
-    .from("assuntos")
-    .update(payload)
-    .eq("id", id)
-    .select("*")
-    .single();
-
-  if (error) throw error;
-  return data as Assunto;
-}
-
-export async function deleteAssunto(id: string): Promise<void> {
-  const { error } = await supabase.from("assuntos").delete().eq("id", id);
-  if (error) throw error;
-}
