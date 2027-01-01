@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   FileUp,
   ListPlus,
   Loader2,
@@ -43,6 +45,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
 import { LEVEL_LABELS } from "@/features/atividades/shared/scoring";
 import { useAuth } from "@/features/auth/AuthContext";
+import { EditMateriaModal } from "@/features/estudo/EditMateriaModal";
 import { ImportPdfQuestionsModal } from "@/features/estudo/ImportPdfQuestionsModal";
 import { parseAssuntosFromText } from "@/features/estudo/parseAssuntosList";
 import {
@@ -52,12 +55,17 @@ import {
   type GeneratedQuiz,
   type GeneratedQuizEscrito,
 } from "@/lib/edgeFunctions";
-import { resolveItemBySlugOrId } from "@/lib/slug";
+import {
+  buildAssuntoSlugMap,
+  buildMateriaSlugMap,
+  resolveItemBySlugOrId,
+} from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import {
   ALL_ATIVIDADE_TIPOS,
   type Assunto,
   type AtividadeNivel,
+  type Concurso,
   type Flashcard,
   type Flipcard,
   type Materia,
@@ -97,10 +105,18 @@ export function MateriaDetailPage() {
   const [assuntoDesc, setAssuntoDesc] = useState("");
   const [assuntosListaText, setAssuntosListaText] = useState("");
 
-  // Modais: Adicionar Assuntos + Config IA + Importar PDF
+  // Modais: Adicionar Assuntos + Editar Matéria + Config IA + Importar PDF
   const [addAssuntoModalOpen, setAddAssuntoModalOpen] = useState(false);
+  const [editMateriaModalOpen, setEditMateriaModalOpen] = useState(false);
   const [aiConfigModalOpen, setAiConfigModalOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [expandedAssuntos, setExpandedAssuntos] = useState<
+    Record<string, boolean>
+  >({});
+
+  const toggleAssuntoActivities = (assuntoId: string) => {
+    setExpandedAssuntos((prev) => ({ ...prev, [assuntoId]: !prev[assuntoId] }));
+  };
 
   // IA generator config (quantidade + nível)
   const [aiNivel, setAiNivel] = useState<AtividadeNivel>("intermediario");
@@ -198,6 +214,18 @@ export function MateriaDetailPage() {
         .order("created_at", { ascending: false });
       if (error) throw error;
       return data as Materia[];
+    },
+  });
+
+  const { data: concursos = [] } = useQuery({
+    queryKey: ["concursos-options"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("concursos")
+        .select("id, titulo")
+        .order("titulo");
+      if (error) throw error;
+      return data as Pick<Concurso, "id" | "titulo">[];
     },
   });
 
@@ -702,6 +730,11 @@ export function MateriaDetailPage() {
     [assuntos],
   );
 
+  const assuntoSlugMap = useMemo(
+    () => buildAssuntoSlugMap(assuntos),
+    [assuntos],
+  );
+
   // Monta as linhas da tabela de um card de Assunto
   const buildAssuntoRows = (assuntoId: string) => {
     const rows: Array<{
@@ -794,6 +827,18 @@ export function MateriaDetailPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Tooltip content="Editar matéria">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              onClick={() => setEditMateriaModalOpen(true)}
+              aria-label="Editar matéria"
+            >
+              <Pencil className="h-4 w-4" />
+            </Button>
+          </Tooltip>
+
           <Tooltip content={`Configuração da Geração IA (${aiQuantidade} itens • ${LEVEL_LABELS[aiNivel]})`}>
             <Button
               type="button"
@@ -872,54 +917,110 @@ export function MateriaDetailPage() {
           <div className="space-y-3">
             {assuntos.map((a) => {
               const rows = buildAssuntoRows(a.id);
+              const isExpanded = Boolean(expandedAssuntos[a.id]);
+              const totalAtividades = rows.reduce(
+                (sum, r) => sum + r.quantidade,
+                0,
+              );
               return (
                 <Card key={a.id}>
                   <CardHeader className="px-4 py-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <CardTitle className="text-sm font-semibold leading-snug">
-                          {a.titulo}
-                        </CardTitle>
-                        {a.descricao &&
-                          a.descricao.trim() !== a.titulo.trim() && (
-                            <StudyMarkdown
-                              content={a.descricao}
-                              compact
-                              className="mt-1.5"
-                            />
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => toggleAssuntoActivities(a.id)}
+                        className="group min-w-0 flex-1 text-left cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <div className="flex items-start gap-2">
+                          {isExpanded ? (
+                            <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                          ) : (
+                            <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
                           )}
-                      </div>
-                      <Tooltip content="Excluir assunto">
+                          <div className="min-w-0 flex-1">
+                            <CardTitle className="text-sm font-semibold leading-snug">
+                              {a.titulo}
+                            </CardTitle>
+                            {a.descricao &&
+                              a.descricao.trim() !== a.titulo.trim() && (
+                                <StudyMarkdown
+                                  content={a.descricao}
+                                  compact
+                                  className="mt-1.5"
+                                />
+                              )}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Tooltip content="Estudar assunto">
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0 text-primary hover:bg-primary/10"
+                            asChild
+                          >
+                            <Link
+                              to={`/estudo/${resolvedMateria.slug ?? materiaId}/estudar/${assuntoSlugMap.get(a.id) ?? a.id}`}
+                              aria-label={`Estudar ${a.titulo}`}
+                            >
+                              <BookOpen className="h-3.5 w-3.5" />
+                            </Link>
+                          </Button>
+                        </Tooltip>
                         <Button
+                          type="button"
                           variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                          onClick={async () => {
-                            if (
-                              !window.confirm(
-                                `Excluir o assunto "${a.titulo}"?`,
-                              )
-                            ) {
-                              return;
-                            }
-                            await supabase
-                              .from("assuntos")
-                              .delete()
-                              .eq("id", a.id);
-                            queryClient.invalidateQueries({
-                              queryKey: ["assuntos", materiaId],
-                            });
-                            queryClient.invalidateQueries({
-                              queryKey: ["estudo-counts"],
-                            });
-                          }}
+                          size="sm"
+                          aria-expanded={isExpanded}
+                          onClick={() => toggleAssuntoActivities(a.id)}
+                          className="h-7 gap-1 px-2 text-[11px] font-normal text-muted-foreground hover:text-foreground"
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Atividades ({totalAtividades})</span>
+                          {isExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
                         </Button>
-                      </Tooltip>
+                        <Tooltip content="Excluir assunto">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                            aria-label="Excluir assunto"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (
+                                !window.confirm(
+                                  `Excluir o assunto "${a.titulo}"?`,
+                                )
+                              ) {
+                                return;
+                              }
+                              await supabase
+                                .from("assuntos")
+                                .delete()
+                                .eq("id", a.id);
+                              queryClient.invalidateQueries({
+                                queryKey: ["assuntos", materiaId],
+                              });
+                              queryClient.invalidateQueries({
+                                queryKey: ["estudo-counts"],
+                              });
+                            }}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </Tooltip>
+                      </div>
                     </div>
                   </CardHeader>
 
+                  {isExpanded && (
                   <CardContent className="px-4 pb-3 pt-0">
                     <div className="overflow-x-auto rounded-lg border">
                       <table className="w-full text-xs">
@@ -1032,6 +1133,7 @@ export function MateriaDetailPage() {
                       </table>
                     </div>
                   </CardContent>
+                  )}
                 </Card>
               );
             })}
@@ -2036,6 +2138,22 @@ export function MateriaDetailPage() {
           </Tabs>
         </DialogContent>
       </Dialog>
+      <EditMateriaModal
+        materia={materia}
+        open={editMateriaModalOpen}
+        onOpenChange={setEditMateriaModalOpen}
+        concursos={concursos}
+        onSaved={(updated) => {
+          const nextMaterias = allMaterias.map((m) =>
+            m.id === updated.id ? updated : m,
+          );
+          queryClient.setQueryData<Materia[]>(["materias"], nextMaterias);
+          const nextSlug = buildMateriaSlugMap(nextMaterias).get(updated.id);
+          if (nextSlug && nextSlug !== materiaSlug) {
+            navigate(`/estudo/${nextSlug}`, { replace: true });
+          }
+        }}
+      />
     </div>
   );
 }

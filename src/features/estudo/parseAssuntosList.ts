@@ -16,6 +16,27 @@ function stripLeadingNumbering(text: string): string {
   return text.replace(/^\d+(?:\.\d+)*[.)]?(?:\s*[-–—]\s*|\s+)/, "").trim();
 }
 
+function cleanEditalArtifacts(text: string): string {
+  let cleaned = text.trim();
+  let previous = "";
+  const trailingItemRefRegex =
+    /\s*\((?:itens?|item)\s+[\d.,\s–—\-e]+(?:parte\s+\d+)?\)\s*$/i;
+
+  while (cleaned !== previous) {
+    previous = cleaned;
+    cleaned = cleaned.replace(trailingItemRefRegex, "").trim();
+  }
+
+  // Remove numeração solta de subitem após vírgula (ex.: "Scrum, 8.2 Kanban, 8.3 XP")
+  // sem afetar referências legais como "Lei 8.112" ou "Res. CMN 4.893/2021".
+  cleaned = cleaned.replace(
+    /,\s*\d+\.\d+(?:\.\d+)*[.)]?\s+(?=[A-Za-zÀ-ÖØ-öø-ÿ])/g,
+    ", ",
+  );
+
+  return cleaned.trim();
+}
+
 function splitNumberedTopics(body: string): ParsedAssunto[] {
   const normalized = body.replace(/\r\n/g, "\n").trim();
   if (!normalized) return [];
@@ -34,8 +55,10 @@ function splitNumberedTopics(body: string): ParsedAssunto[] {
       const next = matches[i + 1];
       const contentStart = (current.index ?? 0) + current[0].length;
       const contentEnd = next?.index ?? normalized.length;
-      const rawText = cleanTrailingPunctuation(
-        normalized.slice(contentStart, contentEnd).replace(/\s+/g, " "),
+      const rawText = cleanEditalArtifacts(
+        cleanTrailingPunctuation(
+          normalized.slice(contentStart, contentEnd).replace(/\s+/g, " "),
+        ),
       );
 
       if (!rawText) continue;
@@ -52,8 +75,10 @@ function splitNumberedTopics(body: string): ParsedAssunto[] {
   const parts = normalized
     .split(/[\n;]+/)
     .map((p) =>
-      cleanTrailingPunctuation(
-        stripLeadingNumbering(p.replace(/^[-•*]\s*/, "")),
+      cleanEditalArtifacts(
+        cleanTrailingPunctuation(
+          stripLeadingNumbering(p.replace(/^[-•*]\s*/, "")),
+        ),
       ),
     )
     .filter(Boolean);

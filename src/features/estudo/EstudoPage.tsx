@@ -8,6 +8,7 @@ import {
   Layers,
   ListPlus,
   Loader2,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react";
@@ -27,22 +28,17 @@ import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/features/auth/AuthContext";
+import {
+  EditMateriaModal,
+  MATERIA_PRESET_COLORS,
+} from "@/features/estudo/EditMateriaModal";
 import { ImportPdfQuestionsModal } from "@/features/estudo/ImportPdfQuestionsModal";
 import { parseAssuntosFromText } from "@/features/estudo/parseAssuntosList";
 import { buildMateriaSlugMap } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import type { Concurso, Materia } from "@/types/database";
-
-const PRESET_COLORS = [
-  "#3b82f6",
-  "#10b981",
-  "#f59e0b",
-  "#ef4444",
-  "#8b5cf6",
-  "#ec4899",
-  "#06b6d4",
-];
 
 export function EstudoPage() {
   const { user } = useAuth();
@@ -52,9 +48,10 @@ export function EstudoPage() {
   const [nome, setNome] = useState("");
   const [descricao, setDescricao] = useState("");
   const [concursoId, setConcursoId] = useState("");
-  const [cor, setCor] = useState(PRESET_COLORS[0]);
+  const [cor, setCor] = useState(MATERIA_PRESET_COLORS[0]);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
   const [addCardOpen, setAddCardOpen] = useState(false);
+  const [editingMateria, setEditingMateria] = useState<Materia | null>(null);
 
   // Bulk import by text
   const [bulkText, setBulkText] = useState("");
@@ -180,7 +177,7 @@ export function EstudoPage() {
               user_id: user.id,
               concurso_id: bulkConcursoId || null,
               nome: targetName,
-              cor: PRESET_COLORS[gIdx % PRESET_COLORS.length],
+              cor: MATERIA_PRESET_COLORS[gIdx % MATERIA_PRESET_COLORS.length],
             })
             .select("id")
             .single();
@@ -354,7 +351,7 @@ export function EstudoPage() {
                   <div className="space-y-1.5">
                     <Label>Cor</Label>
                     <div className="flex h-9 flex-wrap items-center gap-2 rounded-md border border-input bg-background px-3">
-                      {PRESET_COLORS.map((hex) => (
+                      {MATERIA_PRESET_COLORS.map((hex) => (
                         <button
                           key={hex}
                           type="button"
@@ -521,25 +518,44 @@ export function EstudoPage() {
                         {m.nome}
                       </CardTitle>
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
-                      title="Excluir matéria"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (
-                          window.confirm(
-                            `Excluir a matéria "${m.nome}" e todos os seus assuntos e atividades?`,
-                          )
-                        ) {
-                          deleteMateria.mutate(m.id);
-                        }
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Tooltip content="Editar matéria">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-primary"
+                          aria-label="Editar matéria"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingMateria(m);
+                          }}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                      </Tooltip>
+                      <Tooltip content="Excluir matéria">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
+                          aria-label="Excluir matéria"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (
+                              window.confirm(
+                                `Excluir a matéria "${m.nome}" e todos os seus assuntos e atividades?`,
+                              )
+                            ) {
+                              deleteMateria.mutate(m.id);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </Tooltip>
+                    </div>
                   </div>
                   {m.descricao && (
                     <CardDescription className="line-clamp-2 pt-1">
@@ -570,6 +586,13 @@ export function EstudoPage() {
       <ImportPdfQuestionsModal
         open={pdfModalOpen}
         onOpenChange={setPdfModalOpen}
+      />
+
+      <EditMateriaModal
+        materia={editingMateria}
+        open={Boolean(editingMateria)}
+        onOpenChange={(open) => !open && setEditingMateria(null)}
+        concursos={concursos}
       />
     </div>
   );

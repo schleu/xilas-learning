@@ -86,4 +86,42 @@ períodos do texto. 6.4 Reescrita de textos de diferentes gêneros e níveis de 
       "Improbidade administrativa",
     ]);
   });
+
+  it("remove referências finais de edital ((item ...), (itens ...)) de título e descrição", () => {
+    const input = [
+      "1. Números reais, múltiplos, divisores, MDC e MMC (item 1)",
+      "2. Cadastro de pessoas físicas e jurídicas (itens 2.1–2.2.4)",
+      "3. Funções de 1º e 2º graus (item 3 parte 1)",
+      "4. Juros simples e compostos (itens 6, 6.1 e 6.2)",
+    ].join("\n");
+
+    const groups = parseAssuntosFromText(input);
+    expect(groups).toHaveLength(1);
+    const expected = [
+      "Números reais, múltiplos, divisores, MDC e MMC",
+      "Cadastro de pessoas físicas e jurídicas",
+      "Funções de 1º e 2º graus",
+      "Juros simples e compostos",
+    ];
+    expect(groups[0]!.assuntos.map((a) => a.titulo)).toEqual(expected);
+    expect(groups[0]!.assuntos.map((a) => a.descricao)).toEqual(expected);
+  });
+
+  it("remove subnumeração solta após vírgula e preserva números de leis e normas", () => {
+    const input = [
+      "METODOLOGIAS ÁGEIS: 8.1 Scrum, 8.2 Kanban, 8.3 XP.",
+      "CONFORMIDADE: 1. LGPD — Lei 13.709/2018 e Res. CMN 4.893/2021 (itens 9.16 e 9.18).",
+    ].join("\n");
+
+    const groups = parseAssuntosFromText(input);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.assuntos[0]!.titulo).toBe("Scrum, Kanban, XP");
+    expect(groups[0]!.assuntos[0]!.descricao).toBe("Scrum, Kanban, XP");
+    expect(groups[1]!.assuntos[0]!.titulo).toBe(
+      "LGPD — Lei 13.709/2018 e Res. CMN 4.893/2021",
+    );
+    expect(groups[1]!.assuntos[0]!.descricao).toBe(
+      "LGPD — Lei 13.709/2018 e Res. CMN 4.893/2021",
+    );
+  });
 });
