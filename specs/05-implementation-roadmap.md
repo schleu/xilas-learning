@@ -59,3 +59,48 @@ A implementação foi executada em **fases incrementais**, validadas contra as e
 - [x] Configurar fallback SPA em `vercel.json` (`rewrites` → `/index.html`) para suportar acesso direto (deep links) e reload em rotas client-side como `/estudo`, conforme [`specs/00-overview-and-architecture.md`](00-overview-and-architecture.md) e [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md).
 - [x] Corrigir fluxo de saída (Logout / botão `Sair`) no desktop e mobile com fallback local resiliente (`src/features/auth/signOut.ts`, `AuthContext.tsx`, `AppShell.tsx`), testes unitários (`tests/signOut.test.ts`) e verificação de `CA-AUTH-01`, conforme [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md) §2.2.
 - [x] Adicionar opção de visualizar/ocultar senha em todos os campos de senha via componente reutilizável `PasswordInput` (`src/components/ui/password-input.tsx`), aplicado em `src/features/auth/LoginPage.tsx`, conforme [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md) §2.3 (`CA-AUTH-02`).
+
+## Fase 8 — Evoluções v3 (Progresso, Planejamento, UX e Qualidade)
+
+Ordem recomendada de execução: **8.1** (base técnica e testes) → **8.2** → **8.3** → **8.4** → **8.5** → **8.6**.
+
+### 8.1 Base Técnica, Refatoração e Infra de Testes ([`specs/11-refatoracao-testes-e2e-sdd.md`](11-refatoracao-testes-e2e-sdd.md))
+- [ ] Instalar `@testing-library/react`, `@testing-library/user-event`, `jsdom`, `msw`, cobertura v8 no Vitest e `@playwright/test` (`chromium-desktop` + `mobile`).
+- [ ] Criar `supabase/seed.sql` para testes E2E e adaptador mock de IA (`_shared/ai/mock.adapter.ts`) quando `LLM_PRIMARY_BASE_URL=mock`.
+- [ ] Criar camada `src/data/` (`materias.ts`, `assuntos.ts`, `itens.ts`, `sessions.ts`, `progresso.ts`) e `queryKeys.ts` centralizado.
+- [ ] Criar `useActivitySession`, `ActivityLayout`, `useCountdown`, `useStopwatch`, `useActivityHotkeys` e `shuffle.ts`, migrando as 5 atividades para adapters.
+- [ ] Quebrar arquivos gigantes (`MateriaDetailPage`, `StudyWorkspace`, `ConcursoFormPage`, `SimuladoPage`) respeitando meta ≤ 400 linhas e ≤ 8 `useState`.
+- [ ] Configurar `React.lazy` + `Suspense` por rota em `router.tsx`, `manualChunks` e script `scripts/check-file-size.mjs` no CI.
+
+### 8.2 Progresso por Assunto, Revisão Espaçada e Caderno de Erros ([`specs/07-progresso-revisao-erros-sdd.md`](07-progresso-revisao-erros-sdd.md))
+- [ ] **#7 Assunto e config na sessão:** migration `202701010001_session_assunto.sql`, atualizar `saveSession()` e regenerar `src/types/database.ts`.
+- [ ] **#1 Progresso por assunto:** migration `202701010002_assunto_progresso.sql`, lógica pura `assuntoProgress.ts` (intervalos 1/7/30/90 dias) e UI em `StudyWorkspace`, `MateriaDetailPage`, `EstudoPage` e `ConcursoEstudoPage`.
+- [ ] **#2 Revisão espaçada (Leitner):** migration `202701010003_item_review.sql`, RPC `record_item_reviews`, espelho `leitner.ts`, rota `/revisoes` e badge no menu.
+- [ ] **#3 Caderno de erros:** view `v_caderno_erros` (`security_invoker = true`), rota `/caderno-de-erros` com filtros, arquivamento e ação "Praticar meus erros".
+
+### 8.3 Cronograma, Dashboard "Hoje" e Estatísticas ([`specs/08-planejamento-dashboard-estatisticas-sdd.md`](08-planejamento-dashboard-estatisticas-sdd.md))
+- [ ] **#4 Cronograma até a prova:** migration `202701010004_plano_estudo.sql`, algoritmo `gerarPlano.ts` (round-robin, reserva de revisão, alerta de capacidade) e aba "Cronograma" em `ConcursoEstudoPage`.
+- [ ] **#5 Dashboard "Hoje":** RPC `get_dashboard_today()`, contagem regressiva formatada, plano de hoje, revisões devidas, "Continuar de onde parei", streak/meta semanal e KPIs compactos com skeletons próprios.
+- [ ] **#6 Histórico e estatísticas:** RPC `get_study_stats(p_from, p_to)`, rota `/historico`, gráficos (`BarChart`, `LineChart`, `Heatmap` 12 semanas), cálculo de streak e `profiles.meta_minutos_semana`.
+
+### 8.4 UX das Atividades ([`specs/09-atividades-ux-sdd.md`](09-atividades-ux-sdd.md))
+- [ ] **#10 Configuração avançada:** níveis múltiplos, assuntos, quantidade, ordem aleatória (Fisher–Yates em `src/lib/shuffle.ts`), priorização, query string e pontuação com nível misto.
+- [ ] **#11 Atalhos de teclado:** `useActivityHotkeys` em Quiz, Simulado, Flashcards, Flipcards e Quiz Escrito, com dicas `<kbd>` e ajuda `?`.
+- [ ] **#12 Encerrar e aviso ao sair:** botão "Encerrar" (`abandonado`), `useBlocker` e `beforeunload`; Simulado mantém regra `saida_janela` (spec 03) com botão "Encerrar" e salvamento resiliente.
+- [ ] **#14 Tela de encerramento:** resumo comparativo, acordeão de revisão com Markdown e filtro "Só erros", "Refazer só os erros" e "Voltar ao assunto".
+- [ ] **#15 Modo Foco:** `FocusModeContext` no `AppShell`, ativação automática em Quiz/Quiz Escrito/Simulado e preferência `profiles.focus_mode_auto`.
+- [ ] **#16 Salvamento resiliente:** retry com backoff (3x), fila offline em `localStorage`, `PendingSessionsSync` e idempotência por `crypto.randomUUID()`.
+
+### 8.5 UX Geral ([`specs/10-ux-geral-sdd.md`](10-ux-geral-sdd.md))
+- [ ] **#17 404 e tratamento de erro:** `NotFoundPage` (`path: "*"`), `RouteErrorPage`, `ErrorBoundary` interno no `AppShell` e `onError` global no `QueryClient`.
+- [ ] **#19 Mobile:** menu mobile como drawer `Sheet` (Esc, overlay, focus trap, ARIA) e índice de assuntos em `Sheet` no `StudyWorkspace` com barra Anterior/Próximo e `scrollIntoView`.
+- [ ] **#20 Confirmações e desfazer:** `ConfirmDialog`/`useConfirm` substituindo os 7 `window.confirm` e `deferredDelete` com toast "Desfazer" (6 s).
+- [ ] **#21 Skeletons e estados:** `Skeleton`, `CardSkeleton`, `TableSkeleton`, `ListSkeleton` e `QueryState` aplicados em todas as telas, removendo `animate-pulse` manuais.
+- [ ] **#22 Edição não salva:** `useUnsavedChanges` (`useBlocker` + `beforeunload`), diálogo com "Salvar e continuar" e rascunho automático em `localStorage`.
+- [ ] **#23 Título por página e favicon:** `usePageTitle` / `RouteTitle`, pasta `public/` com favicons e `meta[name="theme-color"]`.
+- [ ] **#24 Filtros de concursos e avatar:** filtros em `/concursos` sincronizados na URL (`filterConcursos`) e upload de avatar recortado no bucket `avatars` do Supabase Storage (com limpeza em `delete-account`).
+
+### 8.6 Verificação v3
+- [ ] Validar `npm run typecheck`, testes unitários e de componente com cobertura mínima (80% nos módulos-chave / 60% global).
+- [ ] Validar `npm run build` com chunk inicial < 250 KB gzip e `grep "window.confirm" src` vazio.
+- [ ] Executar cenários `E2E-01` a `E2E-15` (desktop + mobile) e checagem `@axe-core/playwright` sem violações `serious`/`critical`.

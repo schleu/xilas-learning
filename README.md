@@ -61,3 +61,9 @@ Aplicação web de estudos com foco em **concursos públicos**, construída segu
 | [`specs/03-features-and-rules.md`](specs/03-features-and-rules.md) | Regras de negócio, fórmulas de pontuação e critérios de aceite |
 | [`specs/04-ui-ux-and-routes.md`](specs/04-ui-ux-and-routes.md) | Mapa de rotas, fluxos de tela e componentes |
 | [`specs/05-implementation-roadmap.md`](specs/05-implementation-roadmap.md) | Fases de implementação e checklists |
+| [`specs/06-v2-enhancements-sdd.md`](specs/06-v2-enhancements-sdd.md) | Evoluções v2 (sidebar, perfil, atividades, LLMs, extração PDF) |
+| [`specs/07-progresso-revisao-erros-sdd.md`](specs/07-progresso-revisao-erros-sdd.md) | Progresso por assunto, revisão espaçada (Leitner), caderno de erros e assunto na sessão |
+| [`specs/08-planejamento-dashboard-estatisticas-sdd.md`](specs/08-planejamento-dashboard-estatisticas-sdd.md) | Cronograma até a prova, Dashboard "Hoje", histórico, estatísticas e streak |
+| [`specs/09-atividades-ux-sdd.md`](specs/09-atividades-ux-sdd.md) | Configuração avançada, atalhos, encerramento, tela de resumo, Modo Foco e retry offline |
+| [`specs/10-ux-geral-sdd.md`](specs/10-ux-geral-sdd.md) | 404/erros, mobile, confirmações/desfazer, skeletons, edição não salva, título/favicon, filtros e avatar |
+| [`specs/11-refatoracao-testes-e2e-sdd.md`](specs/11-refatoracao-testes-e2e-sdd.md) | Quebra de arquivos gigantes, `useActivitySession`, testes de componente, E2E (Playwright) e lazy routes |
