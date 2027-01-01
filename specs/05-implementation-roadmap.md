@@ -65,12 +65,12 @@ A implementação foi executada em **fases incrementais**, validadas contra as e
 Ordem recomendada de execução: **8.1** (base técnica e testes) → **8.2** → **8.3** → **8.4** → **8.5** → **8.6**.
 
 ### 8.1 Base Técnica, Refatoração e Infra de Testes ([`specs/11-refatoracao-testes-e2e-sdd.md`](11-refatoracao-testes-e2e-sdd.md))
-- [ ] Instalar `@testing-library/react`, `@testing-library/user-event`, `jsdom`, `msw`, cobertura v8 no Vitest e `@playwright/test` (`chromium-desktop` + `mobile`).
-- [ ] Criar `supabase/seed.sql` para testes E2E e adaptador mock de IA (`_shared/ai/mock.adapter.ts`) quando `LLM_PRIMARY_BASE_URL=mock`.
-- [ ] Criar camada `src/data/` (`materias.ts`, `assuntos.ts`, `itens.ts`, `sessions.ts`, `progresso.ts`) e `queryKeys.ts` centralizado.
+- [x] Instalar `@testing-library/react`, `@testing-library/jest-dom`, `@testing-library/user-event`, `jsdom`, cobertura v8 no Vitest, `@playwright/test` (`chromium-desktop` + `mobile`) e `@axe-core/playwright` (`msw` pendente para fase futura).
+- [x] Criar `supabase/seed.sql` para testes E2E e adaptador mock de IA (`_shared/ai/mock.adapter.ts`) quando `LLM_PRIMARY_BASE_URL=mock`.
+- [x] Criar camada `src/data/` (`materias.ts`, `assuntos.ts`, `itens.ts`, `sessions.ts`) e `queryKeys.ts` centralizado *(`progresso.ts` entra na Fase 8.2)*.
 - [ ] Criar `useActivitySession`, `ActivityLayout`, `useCountdown`, `useStopwatch`, `useActivityHotkeys` e `shuffle.ts`, migrando as 5 atividades para adapters.
 - [ ] Quebrar arquivos gigantes (`MateriaDetailPage`, `StudyWorkspace`, `ConcursoFormPage`, `SimuladoPage`) respeitando meta ≤ 400 linhas e ≤ 8 `useState`.
-- [ ] Configurar `React.lazy` + `Suspense` por rota em `router.tsx`, `manualChunks` e script `scripts/check-file-size.mjs` no CI.
+- [x] Configurar `React.lazy` + `Suspense` por rota em `router.tsx`, `manualChunks` e script `scripts/check-file-size.mjs`.
 
 ### 8.2 Progresso por Assunto, Revisão Espaçada e Caderno de Erros ([`specs/07-progresso-revisao-erros-sdd.md`](07-progresso-revisao-erros-sdd.md))
 - [ ] **#7 Assunto e config na sessão:** migration `202701010001_session_assunto.sql`, atualizar `saveSession()` e regenerar `src/types/database.ts`.

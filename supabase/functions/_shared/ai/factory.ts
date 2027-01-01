@@ -1,5 +1,6 @@
 import { AnthropicAdapter } from "./anthropic.adapter.ts";
 import { GeminiAdapter } from "./gemini.adapter.ts";
+import { MockAIAdapter } from "./mock.adapter.ts";
 import { OpenAIAdapter } from "./openai.adapter.ts";
 import type {
   AIGenerateRequest,
@@ -330,6 +331,10 @@ class ChainedAIProvider implements AIProvider {
 export function createAIProviderForTask(
   preferredProviderId?: string,
 ): AIProvider {
+  if (Deno.env.get("LLM_PRIMARY_BASE_URL")?.trim().toLowerCase() === "mock") {
+    return new MockAIAdapter();
+  }
+
   const timeoutMs = getTimeoutMs();
 
   const configs: AIProviderConfig[] = [];
