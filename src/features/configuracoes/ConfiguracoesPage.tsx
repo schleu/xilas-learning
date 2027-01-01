@@ -126,11 +126,11 @@ export function ConfiguracoesPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("llm_preferences")
+        .select("*")
         .eq("id", user!.id)
         .single();
       if (error) throw error;
-      return data as Pick<Profile, "llm_preferences">;
+      return data as Profile;
     },
   });
 

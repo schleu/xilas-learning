@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -103,13 +102,13 @@ export function ActivitySummaryScreen({
           <CardTitle className="text-2xl">
             Tela de Encerramento — {activityName}
           </CardTitle>
-          <CardDescription className="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-sm text-muted-foreground">
             {materiaNome && <Badge variant="outline">{materiaNome}</Badge>}
             <Badge variant="secondary">{LEVEL_LABELS[nivel]}</Badge>
             <Badge variant="outline">
               {pontuacaoModo === "com_tempo" ? "Com tempo" : "Sem tempo"}
             </Badge>
-          </CardDescription>
+          </div>
         </CardHeader>
 
         <CardContent className="space-y-6">

@@ -81,11 +81,11 @@ export function AtividadesHubPage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
-        .select("enabled_activities")
+        .select("*")
         .eq("id", user!.id)
         .single();
       if (error) throw error;
-      return data as Pick<Profile, "enabled_activities">;
+      return data as Profile;
     },
   });
 

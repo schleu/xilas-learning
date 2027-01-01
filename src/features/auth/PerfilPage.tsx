@@ -98,8 +98,8 @@ export function PerfilPage() {
 
   useEffect(() => {
     if (!profile) return;
-    setDisplayName(profile.display_name);
-    setShowInRanking(profile.show_in_global_ranking);
+    setDisplayName(profile.display_name ?? "");
+    setShowInRanking(profile.show_in_global_ranking ?? true);
     if (
       Array.isArray(profile.enabled_activities) &&
       profile.enabled_activities.length > 0
