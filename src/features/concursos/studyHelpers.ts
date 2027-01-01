@@ -1,4 +1,3 @@
-import { parseAssuntosFromText } from "@/features/estudo/parseAssuntosList";
 import type {
   Assunto,
   ConteudoProgramatico,
@@ -132,29 +131,4 @@ export function filterConcursoStudyContent(
     groups: filteredGroups,
     unlinkedConteudos: filteredUnlinked,
   };
-}
-
-export function buildAssuntosFromConteudoProgramatico(item: {
-  titulo: string;
-  descricao: string | null;
-}): Array<{ titulo: string; descricao: string }> {
-  const titulo = item.titulo.trim();
-  const descricao = (item.descricao ?? "").trim();
-
-  if (descricao) {
-    const groups = parseAssuntosFromText(descricao);
-    const parsed = groups.flatMap((g) => g.assuntos);
-    if (parsed.length >= 2) {
-      return parsed;
-    }
-    if (
-      parsed.length === 1 &&
-      normalizeSearchText(parsed[0]!.titulo) !== normalizeSearchText(titulo)
-    ) {
-      return parsed;
-    }
-  }
-
-  if (!titulo) return [];
-  return [{ titulo, descricao: descricao || titulo }];
 }

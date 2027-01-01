@@ -1,4 +1,4 @@
-import { CheckCircle2, Circle } from "lucide-react";
+import { CheckCircle2, Circle, Loader2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -15,12 +15,18 @@ interface ConcursoConteudosCardProps {
   conteudos: ConteudoProgramatico[];
   materiaById: Map<string, Materia>;
   materiaSlugMap: Map<string, string>;
+  concluidoByConteudoId: Map<string, boolean>;
+  onToggleConcluido?: (conteudoId: string, nextValue: boolean) => void;
+  pendingConteudoId?: string | null;
 }
 
 export function ConcursoConteudosCard({
   conteudos,
   materiaById,
   materiaSlugMap,
+  concluidoByConteudoId,
+  onToggleConcluido,
+  pendingConteudoId = null,
 }: ConcursoConteudosCardProps) {
   const gerais = conteudos.filter((c) => c.tipo === "geral");
   const especificos = conteudos.filter((c) => c.tipo === "especifico");
@@ -30,7 +36,8 @@ export function ConcursoConteudosCard({
       <CardHeader className="pb-3">
         <CardTitle className="text-base">Conteúdos Programáticos</CardTitle>
         <CardDescription>
-          Tópicos gerais e específicos registrados para este concurso.
+          Marque os tópicos gerais e específicos conforme avança nos seus
+          estudos.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -57,22 +64,43 @@ export function ConcursoConteudosCard({
                       const materia = item.materia_id
                         ? materiaById.get(item.materia_id)
                         : undefined;
+                      const isConcluido = Boolean(
+                        concluidoByConteudoId.get(item.id),
+                      );
+                      const isPending = pendingConteudoId === item.id;
+
                       return (
                         <div
                           key={item.id}
                           className="flex flex-col gap-2 rounded-lg border p-3 sm:flex-row sm:items-center sm:justify-between"
                         >
                           <div className="flex items-start gap-2.5">
-                            {item.concluido ? (
-                              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-                            ) : (
-                              <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                            )}
+                            <button
+                              type="button"
+                              disabled={!onToggleConcluido || isPending}
+                              onClick={() =>
+                                onToggleConcluido?.(item.id, !isConcluido)
+                              }
+                              aria-label={
+                                isConcluido
+                                  ? `Desmarcar "${item.titulo}" como concluído`
+                                  : `Marcar "${item.titulo}" como concluído`
+                              }
+                              className="mt-0.5 shrink-0 cursor-pointer rounded-full text-muted-foreground transition-colors hover:text-primary disabled:cursor-wait disabled:opacity-60"
+                            >
+                              {isPending ? (
+                                <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                              ) : isConcluido ? (
+                                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                              ) : (
+                                <Circle className="h-4 w-4" />
+                              )}
+                            </button>
                             <div>
                               <p
                                 className={
-                                  item.concluido
-                                    ? "font-medium line-through text-muted-foreground"
+                                  isConcluido
+                                    ? "font-medium text-muted-foreground line-through"
                                     : "font-medium"
                                 }
                               >

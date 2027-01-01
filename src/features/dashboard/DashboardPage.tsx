@@ -5,7 +5,6 @@ import {
   Calendar,
   FileSpreadsheet,
   Gamepad2,
-  Sparkles,
   Trophy,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -18,12 +17,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { listUserConcursos } from "@/data/userConcursos";
+import { useAuth } from "@/features/auth/AuthContext";
 import { sortConcursosByUpcoming } from "@/features/concursos/concursoSort";
 import { buildConcursoSlugMap } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import type { Concurso } from "@/types/database";
 
 export function DashboardPage() {
+  const { user } = useAuth();
+
   const { data: concursos = [] } = useQuery({
     queryKey: ["concursos"],
     queryFn: async () => {
@@ -35,6 +38,18 @@ export function DashboardPage() {
       return data as Concurso[];
     },
   });
+
+  const { data: userConcursos = [] } = useQuery({
+    queryKey: ["user-concursos", user?.id],
+    enabled: Boolean(user?.id),
+    queryFn: () => listUserConcursos(user!.id),
+  });
+
+  const inscricaoByConcursoId = useMemo(
+    () =>
+      new Map(userConcursos.map((uc) => [uc.concurso_id, uc.inscricao_feita])),
+    [userConcursos],
+  );
 
   const concursoSlugMap = useMemo(
     () => buildConcursoSlugMap(concursos),
@@ -84,9 +99,9 @@ export function DashboardPage() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" asChild>
-            <Link to="/concursos/novo">
-              <Sparkles className="h-4 w-4" />
-              Importar Concurso
+            <Link to="/estudo">
+              <BookOpen className="h-4 w-4" />
+              Explorar Matérias
             </Link>
           </Button>
           <Button asChild>
@@ -125,7 +140,7 @@ export function DashboardPage() {
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-1.5">
               <BookOpen className="h-4 w-4 text-amber-500" />
-              Matérias Ativas
+              Matérias Disponíveis
             </CardDescription>
             <CardTitle className="text-2xl">{materiasCount}</CardTitle>
           </CardHeader>
@@ -134,7 +149,7 @@ export function DashboardPage() {
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-1.5">
               <FileSpreadsheet className="h-4 w-4 text-violet-500" />
-              Concursos Salvos
+              Concursos Disponíveis
             </CardDescription>
             <CardTitle className="text-2xl">{concursos.length}</CardTitle>
           </CardHeader>
@@ -146,7 +161,7 @@ export function DashboardPage() {
           <div>
             <CardTitle className="text-base">Próximos Concursos</CardTitle>
             <CardDescription>
-              Acompanhe datas de prova e status de inscrição.
+              Acompanhe datas de prova e seu status pessoal de inscrição.
             </CardDescription>
           </div>
           <Button variant="ghost" size="sm" asChild>
@@ -156,31 +171,32 @@ export function DashboardPage() {
         <CardContent>
           {concursos.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              Nenhum concurso cadastrado ainda. Clique em{" "}
-              <strong>Importar Concurso</strong> para começar com scraping via
-              IA.
+              Nenhum concurso disponível no catálogo ainda.
             </p>
           ) : (
             <div className="space-y-2.5">
-              {upcomingConcursos.map((c) => (
-                <Link
-                  key={c.id}
-                  to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}`}
-                  className="flex items-center justify-between rounded-lg border p-3 transition-colors hover:bg-accent"
-                >
-                  <div>
-                    <div className="font-medium text-sm">{c.titulo}</div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <Calendar className="h-3.5 w-3.5" />
-                      Prova: {c.data_prova ?? "A definir"}
-                      {c.banca_examinadora && ` • ${c.banca_examinadora}`}
+              {upcomingConcursos.map((c) => {
+                const inscricaoFeita = Boolean(inscricaoByConcursoId.get(c.id));
+                return (
+                  <Link
+                    key={c.id}
+                    to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}`}
+                    className="flex items-center justify-between rounded-lg border p-3 transition-colors hover:bg-accent"
+                  >
+                    <div>
+                      <div className="text-sm font-medium">{c.titulo}</div>
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <Calendar className="h-3.5 w-3.5" />
+                        Prova: {c.data_prova ?? "A definir"}
+                        {c.banca_examinadora && ` • ${c.banca_examinadora}`}
+                      </div>
                     </div>
-                  </div>
-                  <Badge variant={c.inscricao_feita ? "default" : "secondary"}>
-                    {c.inscricao_feita ? "Inscrito" : "Pendente"}
-                  </Badge>
-                </Link>
-              ))}
+                    <Badge variant={inscricaoFeita ? "default" : "secondary"}>
+                      {inscricaoFeita ? "Inscrito" : "Pendente"}
+                    </Badge>
+                  </Link>
+                );
+              })}
             </div>
           )}
         </CardContent>

@@ -92,7 +92,6 @@ export interface Profile {
 
 export interface Concurso {
   id: string;
-  user_id: string;
   titulo: string;
   descricao: string;
   valor: number | null;
@@ -101,7 +100,6 @@ export interface Concurso {
   tempo_prova: string | null;
   data_inscricao_inicio: string | null;
   data_inscricao_fim: string | null;
-  inscricao_feita: boolean;
   edital_url: string | null;
   edital_resumo: string | null;
   criterios_desempate: string | null;
@@ -112,24 +110,40 @@ export interface Concurso {
   updated_at: string;
 }
 
+export interface UserConcurso {
+  user_id: string;
+  concurso_id: string;
+  inscricao_feita: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ConcursoWithInscricao = Concurso & { inscricao_feita: boolean };
+
 export interface ConteudoProgramatico {
   id: string;
   concurso_id: string;
-  user_id: string;
   tipo: ConteudoTipo;
   titulo: string;
   descricao: string | null;
   materia_id: string | null;
-  concluido: boolean;
   preparar_ia?: boolean;
   preparar_ia_solicitado_em?: string | null;
   ordem: number;
   created_at: string;
 }
 
+export interface UserConteudoProgress {
+  user_id: string;
+  conteudo_id: string;
+  concluido: boolean;
+  updated_at: string;
+}
+
+export type ConteudoWithProgress = ConteudoProgramatico & { concluido: boolean };
+
 export interface Materia {
   id: string;
-  user_id: string;
   concurso_id: string | null;
   nome: string;
   descricao: string | null;
@@ -141,7 +155,6 @@ export interface Materia {
 export interface Assunto {
   id: string;
   materia_id: string;
-  user_id: string;
   codigo?: string | null;
   titulo: string;
   descricao: string;
@@ -155,7 +168,6 @@ export interface Assunto {
 
 export interface Flashcard {
   id: string;
-  user_id: string;
   materia_id: string;
   assunto_id: string;
   nivel: AtividadeNivel;
@@ -166,7 +178,6 @@ export interface Flashcard {
 
 export interface Flipcard {
   id: string;
-  user_id: string;
   materia_id: string;
   assunto_id: string | null;
   nivel: AtividadeNivel;
@@ -178,7 +189,6 @@ export interface Flipcard {
 
 export interface Questao {
   id: string;
-  user_id: string;
   materia_id: string;
   assunto_id: string | null;
   tipo: QuestaoTipo;

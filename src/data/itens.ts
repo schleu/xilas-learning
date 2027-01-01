@@ -74,11 +74,3 @@ export async function listQuestoes(
   if (error) throw error;
   return (data ?? []) as Questao[];
 }
-
-export async function deleteItem(
-  table: "flashcards" | "flipcards" | "questoes",
-  id: string,
-): Promise<void> {
-  const { error } = await supabase.from(table).delete().eq("id", id);
-  if (error) throw error;
-}

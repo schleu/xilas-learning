@@ -71,46 +71,11 @@ const LLM_TASKS: Array<{
   suggestion: string;
 }> = [
   {
-    key: "scrape_concurso",
-    label: "Scraping de Concurso (URL / Texto)",
-    description: "Extração de dados do concurso a partir de link ou texto colado.",
-    suggestion: "Sugestão: Gemini Free",
-  },
-  {
-    key: "extract_concurso_pdf",
-    label: "Extração de Concurso por PDF",
-    description: "Leitura de editais completos em PDF para preencher o concurso.",
-    suggestion: "Sugestão: Gemini Free",
-  },
-  {
-    key: "generate_activity",
-    label: "Gerar Atividades (Flashcards / Flipcards)",
-    description: "Criação automática de cartões de revisão por assunto e nível.",
-    suggestion: "Sugestão: DeepSeek Free",
-  },
-  {
-    key: "generate_questions",
-    label: "Gerar Questões (Quiz / Quiz Escrito)",
-    description: "Criação de questões inéditas de múltipla escolha (a–e) e discursivas.",
-    suggestion: "Sugestão: Groq Free",
-  },
-  {
     key: "evaluate_written",
     label: "Avaliar Quiz Escrito",
-    description: "Correção inteligente com nota percentual e feedback das respostas discursivas.",
+    description:
+      "Correção inteligente com nota percentual e feedback das suas respostas discursivas.",
     suggestion: "Sugestão: OpenRouter Free",
-  },
-  {
-    key: "extract_questions_pdf",
-    label: "Extrair Questões de PDF",
-    description: "Extração e identificação de matéria/assunto em provas em PDF.",
-    suggestion: "Sugestão: Gemini Free",
-  },
-  {
-    key: "generate_study_content",
-    label: "Gerar Conteúdo de Estudo",
-    description: "Criação de resumo, conteúdo completo e referências por assunto no modo Estudar Concurso.",
-    suggestion: "Sugestão: Gemini Free",
   },
 ];
 
@@ -175,9 +140,9 @@ export function ConfiguracoesPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Configurações</h1>
         <p className="text-sm text-muted-foreground">
-          Escolha qual LLM será utilizada como prioridade em cada função de IA.
-          Caso o provedor escolhido falhe ou atinja rate-limit, o sistema aplica
-          fallback automático.
+          Escolha qual LLM será utilizada para corrigir suas respostas no Quiz
+          Escrito. Caso o provedor escolhido falhe ou atinja rate-limit, o
+          sistema aplica fallback automático.
         </p>
       </div>
 
@@ -234,10 +199,11 @@ export function ConfiguracoesPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Sparkles className="h-4 w-4 text-primary" />
-              LLM por Função
+              LLM de Correção
             </CardTitle>
             <CardDescription>
-              Defina o provedor ideal para cada etapa do seu fluxo de estudos.
+              Defina o provedor preferencial para avaliação automática das suas
+              respostas discursivas.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
