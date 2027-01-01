@@ -12,6 +12,7 @@ import {
   Save,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -128,11 +129,15 @@ export function ConcursoFormPage() {
 
   useEffect(() => {
     if (resolvedConcurso.matchedById && canonicalSlug) {
-      navigate(`/concursos/${canonicalSlug}`, { replace: true });
+      navigate(`/concursos/${canonicalSlug}/editar`, { replace: true });
     }
   }, [resolvedConcurso.matchedById, canonicalSlug, navigate]);
 
   // Scraping state
+  const [showScrapeCard, setShowScrapeCard] = useState(!isEditing);
+  useEffect(() => {
+    setShowScrapeCard(!isEditing);
+  }, [isEditing]);
   const [importMode, setImportMode] = useState<ImportMode>("link");
   const [scrapeUrl, setScrapeUrl] = useState("");
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -527,12 +532,15 @@ export function ConcursoFormPage() {
 
       return concursoId;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["concursos"] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["concursos"] });
+      if (isEditing && id) {
+        await queryClient.invalidateQueries({ queryKey: ["concurso", id] });
+      }
       toast.success(
         isEditing ? "Concurso atualizado!" : "Concurso salvo com sucesso!",
       );
-      navigate("/concursos");
+      navigate(isEditing ? `/concursos/${canonicalSlug ?? id}` : "/concursos");
     },
     onError: (err) => {
       toast.error(
@@ -599,28 +607,55 @@ export function ConcursoFormPage() {
           </div>
         </div>
         {isEditing && id && (
-          <Button asChild className="shrink-0">
-            <Link to={`/concursos/${canonicalSlug ?? id}/estudar`}>
-              <BookOpen className="h-4 w-4" />
-              Estudar
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant={showScrapeCard ? "secondary" : "outline"}
+              aria-expanded={showScrapeCard}
+              onClick={() => setShowScrapeCard((prev) => !prev)}
+            >
+              <Sparkles className="h-4 w-4" />
+              Extrair com IA
+            </Button>
+            <Button asChild>
+              <Link to={`/concursos/${canonicalSlug ?? id}/estudar`}>
+                <BookOpen className="h-4 w-4" />
+                Estudar
+              </Link>
+            </Button>
+          </div>
         )}
       </div>
 
       {/* Card Scraping IA (Link, PDF ou Texto) */}
-      <Card className="border-primary/30 bg-primary/5">
-        <CardHeader className="pb-3">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="h-4 w-4 text-primary" />
-            Extrair Concurso com IA (Scraping)
-          </CardTitle>
-          <CardDescription>
-            Extraia automaticamente descrição, banca, valor, data/horário da
-            prova, tempo de prova, critérios de desempate e conteúdos
-            programáticos (Geral e Específico).
-          </CardDescription>
-        </CardHeader>
+      {showScrapeCard && (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardHeader className="pb-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  Extrair Concurso com IA (Scraping)
+                </CardTitle>
+                <CardDescription>
+                  Extraia automaticamente descrição, banca, valor, data/horário
+                  da prova, tempo de prova, critérios de desempate e conteúdos
+                  programáticos (Geral e Específico).
+                </CardDescription>
+              </div>
+              {isEditing && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Fechar extração com IA"
+                  onClick={() => setShowScrapeCard(false)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+          </CardHeader>
         <CardContent className="space-y-3">
           <Tabs
             value={importMode}
@@ -758,6 +793,7 @@ export function ConcursoFormPage() {
           )}
         </CardContent>
       </Card>
+      )}
 
       {/* Formulário CRUD */}
       <form onSubmit={handleSubmit} className="space-y-6">

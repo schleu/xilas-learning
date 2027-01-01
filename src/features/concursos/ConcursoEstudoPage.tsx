@@ -422,7 +422,7 @@ export function ConcursoEstudoPage() {
       }
       headerActions={
         <Button variant="outline" size="sm" asChild>
-          <Link to={`/concursos/${canonicalConcursoSlug ?? concurso.id}`}>
+          <Link to={`/concursos/${canonicalConcursoSlug ?? concurso.id}/editar`}>
             Editar Concurso
           </Link>
         </Button>
@@ -445,7 +445,7 @@ export function ConcursoEstudoPage() {
       emptyStateExtraActions={
         <>
           <Button variant="outline" asChild>
-            <Link to={`/concursos/${canonicalConcursoSlug ?? concurso.id}`}>
+            <Link to={`/concursos/${canonicalConcursoSlug ?? concurso.id}/editar`}>
               Editar Concurso
             </Link>
           </Button>

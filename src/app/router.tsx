@@ -1,24 +1,102 @@
+import { Suspense, lazy, type ComponentType } from "react";
 import { Navigate, createBrowserRouter } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
-import { AtividadesHubPage } from "@/features/atividades/AtividadesHubPage";
-import { FlashcardsPage } from "@/features/atividades/flashcards/FlashcardsPage";
-import { FlipcardsPage } from "@/features/atividades/flipcards/FlipcardsPage";
-import { QuizEscritoPage } from "@/features/atividades/quiz-escrito/QuizEscritoPage";
-import { QuizPage } from "@/features/atividades/quiz/QuizPage";
-import { SimuladoPage } from "@/features/atividades/simulado/SimuladoPage";
 import { useAuth } from "@/features/auth/AuthContext";
-import { LoginPage } from "@/features/auth/LoginPage";
-import { PerfilPage } from "@/features/auth/PerfilPage";
-import { ConfiguracoesPage } from "@/features/configuracoes/ConfiguracoesPage";
-import { ConcursoEstudoPage } from "@/features/concursos/ConcursoEstudoPage";
-import { ConcursoFormPage } from "@/features/concursos/ConcursoFormPage";
-import { ConcursosPage } from "@/features/concursos/ConcursosPage";
-import { DashboardPage } from "@/features/dashboard/DashboardPage";
-import { EstudoPage } from "@/features/estudo/EstudoPage";
-import { MateriaDetailPage } from "@/features/estudo/MateriaDetailPage";
-import { MateriaEstudoPage } from "@/features/estudo/MateriaEstudoPage";
-import { RankingPage } from "@/features/gamificacao/RankingPage";
 import { isSupabaseConfigured } from "@/lib/supabase";
+
+function PageFallback() {
+  return (
+    <div className="flex min-h-[40vh] items-center justify-center text-sm text-muted-foreground">
+      Carregando página...
+    </div>
+  );
+}
+
+function lazyPage<TModule extends Record<string, unknown>, TKey extends keyof TModule>(
+  loader: () => Promise<TModule>,
+  exportName: TKey,
+) {
+  const Component = lazy(async () => {
+    const mod = await loader();
+    return { default: mod[exportName] as ComponentType };
+  });
+
+  return (
+    <Suspense fallback={<PageFallback />}>
+      <Component />
+    </Suspense>
+  );
+}
+
+const loginPage = lazyPage(() => import("@/features/auth/LoginPage"), "LoginPage");
+const dashboardPage = lazyPage(
+  () => import("@/features/dashboard/DashboardPage"),
+  "DashboardPage",
+);
+const concursosPage = lazyPage(
+  () => import("@/features/concursos/ConcursosPage"),
+  "ConcursosPage",
+);
+const concursoDetailPage = lazyPage(
+  () => import("@/features/concursos/ConcursoDetailPage"),
+  "ConcursoDetailPage",
+);
+const concursoFormPage = lazyPage(
+  () => import("@/features/concursos/ConcursoFormPage"),
+  "ConcursoFormPage",
+);
+const concursoEstudoPage = lazyPage(
+  () => import("@/features/concursos/ConcursoEstudoPage"),
+  "ConcursoEstudoPage",
+);
+const estudoPage = lazyPage(
+  () => import("@/features/estudo/EstudoPage"),
+  "EstudoPage",
+);
+const materiaDetailPage = lazyPage(
+  () => import("@/features/estudo/MateriaDetailPage"),
+  "MateriaDetailPage",
+);
+const materiaEstudoPage = lazyPage(
+  () => import("@/features/estudo/MateriaEstudoPage"),
+  "MateriaEstudoPage",
+);
+const atividadesHubPage = lazyPage(
+  () => import("@/features/atividades/AtividadesHubPage"),
+  "AtividadesHubPage",
+);
+const flashcardsPage = lazyPage(
+  () => import("@/features/atividades/flashcards/FlashcardsPage"),
+  "FlashcardsPage",
+);
+const flipcardsPage = lazyPage(
+  () => import("@/features/atividades/flipcards/FlipcardsPage"),
+  "FlipcardsPage",
+);
+const quizPage = lazyPage(
+  () => import("@/features/atividades/quiz/QuizPage"),
+  "QuizPage",
+);
+const quizEscritoPage = lazyPage(
+  () => import("@/features/atividades/quiz-escrito/QuizEscritoPage"),
+  "QuizEscritoPage",
+);
+const simuladoPage = lazyPage(
+  () => import("@/features/atividades/simulado/SimuladoPage"),
+  "SimuladoPage",
+);
+const rankingPage = lazyPage(
+  () => import("@/features/gamificacao/RankingPage"),
+  "RankingPage",
+);
+const configuracoesPage = lazyPage(
+  () => import("@/features/configuracoes/ConfiguracoesPage"),
+  "ConfiguracoesPage",
+);
+const perfilPage = lazyPage(
+  () => import("@/features/auth/PerfilPage"),
+  "PerfilPage",
+);
 
 function ProtectedLayout() {
   const { user, loading } = useAuth();
@@ -41,40 +119,38 @@ function ProtectedLayout() {
 export const router = createBrowserRouter([
   {
     path: "/login",
-    element: <LoginPage />,
+    element: loginPage,
   },
   {
     path: "/",
     element: <ProtectedLayout />,
     children: [
-      { index: true, element: <DashboardPage /> },
-      { path: "concursos", element: <ConcursosPage /> },
-      { path: "concursos/novo", element: <ConcursoFormPage /> },
-      { path: "concursos/:concursoSlug", element: <ConcursoFormPage /> },
-      {
-        path: "concursos/:concursoSlug/estudar",
-        element: <ConcursoEstudoPage />,
-      },
+      { index: true, element: dashboardPage },
+      { path: "concursos", element: concursosPage },
+      { path: "concursos/novo", element: concursoFormPage },
+      { path: "concursos/:concursoSlug", element: concursoDetailPage },
+      { path: "concursos/:concursoSlug/editar", element: concursoFormPage },
+      { path: "concursos/:concursoSlug/estudar", element: concursoEstudoPage },
       {
         path: "concursos/:concursoSlug/estudar/:assuntoSlug",
-        element: <ConcursoEstudoPage />,
+        element: concursoEstudoPage,
       },
-      { path: "estudo", element: <EstudoPage /> },
-      { path: "estudo/:materiaSlug", element: <MateriaDetailPage /> },
-      { path: "estudo/:materiaSlug/estudar", element: <MateriaEstudoPage /> },
+      { path: "estudo", element: estudoPage },
+      { path: "estudo/:materiaSlug", element: materiaDetailPage },
+      { path: "estudo/:materiaSlug/estudar", element: materiaEstudoPage },
       {
         path: "estudo/:materiaSlug/estudar/:assuntoSlug",
-        element: <MateriaEstudoPage />,
+        element: materiaEstudoPage,
       },
-      { path: "atividades", element: <AtividadesHubPage /> },
-      { path: "atividades/flashcards", element: <FlashcardsPage /> },
-      { path: "atividades/flipcards", element: <FlipcardsPage /> },
-      { path: "atividades/quiz", element: <QuizPage /> },
-      { path: "atividades/quiz-escrito", element: <QuizEscritoPage /> },
-      { path: "atividades/simulado", element: <SimuladoPage /> },
-      { path: "ranking", element: <RankingPage /> },
-      { path: "configuracoes", element: <ConfiguracoesPage /> },
-      { path: "perfil", element: <PerfilPage /> },
+      { path: "atividades", element: atividadesHubPage },
+      { path: "atividades/flashcards", element: flashcardsPage },
+      { path: "atividades/flipcards", element: flipcardsPage },
+      { path: "atividades/quiz", element: quizPage },
+      { path: "atividades/quiz-escrito", element: quizEscritoPage },
+      { path: "atividades/simulado", element: simuladoPage },
+      { path: "ranking", element: rankingPage },
+      { path: "configuracoes", element: configuracoesPage },
+      { path: "perfil", element: perfilPage },
     ],
   },
 ]);

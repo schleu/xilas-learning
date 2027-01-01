@@ -1,51 +1,42 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Banknote,
   BookOpen,
+  Building2,
   Calendar,
-  CheckCircle2,
+  CalendarClock,
+  Check,
   Circle,
   ExternalLink,
+  Eye,
+  Loader2,
+  Pencil,
   Plus,
   Sparkles,
   Trash2,
-  Building2,
-  Banknote,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { Tooltip } from "@/components/ui/tooltip";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+  formatConcursoCurrency as formatCurrency,
+  formatConcursoDate as formatDate,
+} from "@/features/concursos/concursoFormat";
 import { sortConcursosByUpcoming } from "@/features/concursos/concursoSort";
 import { buildConcursoSlugMap } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
+import { cn } from "@/lib/utils";
 import type { Concurso } from "@/types/database";
-
-function formatCurrency(value: number | null) {
-  if (value === null || value === undefined) return "Não informado";
-  return new Intl.NumberFormat("pt-BR", {
-    style: "currency",
-    currency: "BRL",
-  }).format(value);
-}
-
-function formatDate(dateStr: string | null) {
-  if (!dateStr) return "A definir";
-  const [y, m, d] = dateStr.split("-");
-  if (!y || !m || !d) return dateStr;
-  return `${d}/${m}/${y}`;
-}
 
 export function ConcursosPage() {
   const queryClient = useQueryClient();
+  const pendingInscricaoRef = useRef<Set<string>>(new Set());
+  const [pendingInscricaoIds, setPendingInscricaoIds] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const { data: concursos = [], isLoading } = useQuery({
     queryKey: ["concursos"],
@@ -83,8 +74,8 @@ export function ConcursosPage() {
         .eq("id", id);
       if (error) throw error;
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["concursos"] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["concursos"] });
       toast.success("Status de inscrição atualizado!");
     },
     onError: (err) => {
@@ -92,7 +83,21 @@ export function ConcursosPage() {
         err instanceof Error ? err.message : "Erro ao atualizar inscrição.",
       );
     },
+    onSettled: (_data, _error, variables) => {
+      pendingInscricaoRef.current.delete(variables.id);
+      setPendingInscricaoIds(new Set(pendingInscricaoRef.current));
+    },
   });
+
+  const handleToggleInscricao = (concurso: Concurso) => {
+    if (pendingInscricaoRef.current.has(concurso.id)) return;
+    pendingInscricaoRef.current.add(concurso.id);
+    setPendingInscricaoIds(new Set(pendingInscricaoRef.current));
+    toggleInscricao.mutate({
+      id: concurso.id,
+      inscricao_feita: !concurso.inscricao_feita,
+    });
+  };
 
   const deleteConcurso = useMutation({
     mutationFn: async (id: string) => {
@@ -131,7 +136,7 @@ export function ConcursosPage() {
       {isLoading ? (
         <div className="grid gap-4 md:grid-cols-2">
           {[1, 2].map((i) => (
-            <Card key={i} className="h-52 animate-pulse bg-muted/40" />
+            <Card key={i} className="h-36 animate-pulse bg-muted/40" />
           ))}
         </div>
       ) : concursos.length === 0 ? (
@@ -155,133 +160,217 @@ export function ConcursosPage() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {sortedConcursos.map((c) => (
-            <Card key={c.id} className="flex flex-col">
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
+          {sortedConcursos.map((c) => {
+            const slug = concursoSlugMap.get(c.id) ?? c.id;
+            const isUpdatingInscricao = pendingInscricaoIds.has(c.id);
+            const provaLabel = formatDate(c.data_prova);
+            const inscricaoLabel = formatDate(
+              c.data_inscricao_fim ?? c.data_inscricao_inicio,
+            );
+            const valorLabel = formatCurrency(c.valor);
+
+            return (
+              <Card
+                key={c.id}
+                className={cn(
+                  "flex flex-col justify-between gap-3.5 border-l-[3px] p-4 transition-colors",
+                  c.inscricao_feita ? "border-l-emerald-500" : "border-l-border",
+                )}
+              >
+                <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <CardTitle
-                      className="line-clamp-2 text-lg leading-snug"
+                    <h2
+                      className="line-clamp-2 text-base font-semibold leading-snug"
                       title={c.titulo}
                     >
-                      {c.titulo}
-                    </CardTitle>
+                      <Link
+                        to={`/concursos/${slug}`}
+                        className="hover:text-primary hover:underline"
+                      >
+                        {c.titulo}
+                      </Link>
+                    </h2>
                     {c.banca_examinadora && (
-                      <CardDescription className="mt-1 flex items-center gap-1.5">
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Building2 className="h-3.5 w-3.5 shrink-0" />
                         <span className="truncate">
-                          Banca: {c.banca_examinadora}
+                          {c.banca_examinadora}
                         </span>
-                      </CardDescription>
+                      </p>
                     )}
                   </div>
-                  <Badge
-                    variant={c.inscricao_feita ? "default" : "secondary"}
-                    className="shrink-0"
-                  >
-                    {c.inscricao_feita ? "Inscrito" : "Inscrição pendente"}
-                  </Badge>
-                </div>
-              </CardHeader>
 
-              <CardContent className="flex flex-1 flex-col justify-between gap-4 text-sm">
-                {c.descricao ? (
-                  <p className="line-clamp-2 text-muted-foreground">
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Tooltip content="Visualizar">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        asChild
+                      >
+                        <Link to={`/concursos/${slug}`} aria-label="Visualizar">
+                          <Eye className="h-4 w-4" />
+                        </Link>
+                      </Button>
+                    </Tooltip>
+
+                    <Tooltip content="Estudar">
+                      <Button size="icon" className="h-8 w-8" asChild>
+                        <Link
+                          to={`/concursos/${slug}/estudar`}
+                          aria-label="Estudar"
+                        >
+                          <BookOpen className="h-4 w-4" />
+                        </Link>
+                      </Button>
+                    </Tooltip>
+
+                    <Tooltip content="Editar">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-muted-foreground hover:text-foreground"
+                        asChild
+                      >
+                        <Link
+                          to={`/concursos/${slug}/editar`}
+                          aria-label="Editar"
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Link>
+                      </Button>
+                    </Tooltip>
+
+                    <Tooltip content="Excluir">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Excluir"
+                        className="h-8 w-8 text-destructive hover:text-destructive"
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Deseja excluir o concurso "${c.titulo}"?`,
+                            )
+                          ) {
+                            deleteConcurso.mutate(c.id);
+                          }
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </Tooltip>
+                  </div>
+                </div>
+
+                {c.descricao && (
+                  <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                     {c.descricao}
                   </p>
-                ) : (
-                  <div />
                 )}
 
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-primary" />
-                    <span>
-                      Prova: {formatDate(c.data_prova)}
-                      {c.horario_prova ? ` (${c.horario_prova})` : ""}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1.5">
-                    <Calendar className="h-3.5 w-3.5 text-amber-500" />
-                    <span>
-                      {c.tempo_prova
-                        ? `Duração: ${c.tempo_prova}`
-                        : `Inscrição: ${formatDate(c.data_inscricao_fim)}`}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1.5">
-                    <Banknote className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>{formatCurrency(c.valor)}</span>
-                  </div>
-                  {c.edital_url && (
-                    <a
-                      href={c.edital_url}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="flex items-center gap-1.5 rounded-md bg-muted/50 px-2.5 py-1.5 text-primary hover:underline"
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 text-xs">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3.5 gap-y-1.5">
+                    <Tooltip
+                      content={`Prova: ${provaLabel}${c.horario_prova ? ` (${c.horario_prova})` : ""}`}
                     >
-                      <ExternalLink className="h-3.5 w-3.5" />
-                      Ver Edital
-                    </a>
-                  )}
-                </div>
-              </CardContent>
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <Calendar className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        <span
+                          className={cn(
+                            provaLabel !== "-" && "font-medium text-foreground",
+                          )}
+                        >
+                          {provaLabel}
+                        </span>
+                      </span>
+                    </Tooltip>
 
-              <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    toggleInscricao.mutate({
-                      id: c.id,
-                      inscricao_feita: !c.inscricao_feita,
-                    })
-                  }
-                >
-                  {c.inscricao_feita ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                  ) : (
-                    <Circle className="h-4 w-4" />
-                  )}
-                  {c.inscricao_feita ? "Inscrição feita" : "Marcar inscrito"}
-                </Button>
+                    <Tooltip content={`Inscrição: ${inscricaoLabel}`}>
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span
+                          className={cn(
+                            inscricaoLabel !== "-" &&
+                              "font-medium text-foreground",
+                          )}
+                        >
+                          {inscricaoLabel}
+                        </span>
+                      </span>
+                    </Tooltip>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <Button size="sm" asChild>
-                    <Link
-                      to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}/estudar`}
+                    <Tooltip
+                      content={c.edital_url ? "Abrir edital" : "Edital: -"}
                     >
-                      <BookOpen className="h-4 w-4" />
-                      Estudar
-                    </Link>
-                  </Button>
-                  <Button variant="outline" size="sm" asChild>
-                    <Link
-                      to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}`}
-                    >
-                      Abrir / Editar
-                    </Link>
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-destructive hover:text-destructive"
-                    onClick={() => {
-                      if (
-                        window.confirm(
-                          `Deseja excluir o concurso "${c.titulo}"?`,
-                        )
-                      ) {
-                        deleteConcurso.mutate(c.id);
-                      }
-                    }}
+                      {c.edital_url ? (
+                        <a
+                          href={c.edital_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+                          Ver edital
+                        </a>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                          <ExternalLink className="h-3.5 w-3.5 shrink-0" />-
+                        </span>
+                      )}
+                    </Tooltip>
+
+                    <Tooltip content={`Valor: ${valorLabel}`}>
+                      <span className="inline-flex items-center gap-1 text-muted-foreground">
+                        <Banknote className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        <span
+                          className={cn(
+                            valorLabel !== "-" && "font-medium text-foreground",
+                          )}
+                        >
+                          {valorLabel}
+                        </span>
+                      </span>
+                    </Tooltip>
+                  </div>
+
+                  <Tooltip
+                    content={
+                      c.inscricao_feita
+                        ? "Desmarcar inscrição"
+                        : "Marcar inscrito"
+                    }
                   >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                    <button
+                      type="button"
+                      disabled={isUpdatingInscricao}
+                      aria-label={
+                        c.inscricao_feita
+                          ? "Inscrição feita"
+                          : "Marcar inscrito"
+                      }
+                      onClick={() => handleToggleInscricao(c)}
+                      className={cn(
+                        "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition-opacity hover:opacity-85 disabled:cursor-wait disabled:opacity-60",
+                        c.inscricao_feita
+                          ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
+                          : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400",
+                      )}
+                    >
+                      {isUpdatingInscricao ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : c.inscricao_feita ? (
+                        <Check className="h-3 w-3" />
+                      ) : (
+                        <Circle className="h-3 w-3" />
+                      )}
+                      {c.inscricao_feita ? "Inscrito" : "Pendente"}
+                    </button>
+                  </Tooltip>
                 </div>
-              </CardFooter>
-            </Card>
-          ))}
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>
