@@ -22,6 +22,7 @@ import { XilasLogo } from "@/components/layout/XilasLogo";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/features/auth/AuthContext";
+import { getUserNickname } from "@/features/auth/nickname";
 import { isSupabaseConfigured } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -39,6 +40,7 @@ const navItems = [
 
 export function AppShell() {
   const { user, signOut } = useAuth();
+  const userNickname = getUserNickname(user);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [signingOut, setSigningOut] = useState(false);
@@ -178,7 +180,7 @@ export function AppShell() {
         <div className="shrink-0 border-t p-2.5 space-y-2">
           {!collapsed && (
             <div className="truncate px-2.5 text-xs text-muted-foreground">
-              {user?.email ?? "Modo local"}
+              {userNickname ? `@${userNickname}` : "Modo local"}
             </div>
           )}
           <div
@@ -267,7 +269,7 @@ export function AppShell() {
             ))}
             <div className="mt-2 border-t pt-2 space-y-2">
               <div className="truncate px-3 text-xs text-muted-foreground">
-                {user?.email ?? "Modo local"}
+                {userNickname ? `@${userNickname}` : "Modo local"}
               </div>
               <div className="flex items-center gap-2 px-1">
                 <Button

@@ -188,6 +188,22 @@ export interface GeneratedStudyContent {
   referencias: StudyReference[];
 }
 
+export interface NicknameAuthResult {
+  session: {
+    access_token: string;
+    refresh_token: string;
+  };
+  nickname: string;
+}
+
+export function authenticateWithNickname(payload: {
+  action: "login" | "register";
+  nickname: string;
+  password: string;
+}) {
+  return invokeFunction<NicknameAuthResult>("nickname-auth", payload);
+}
+
 export function generateStudyContent(payload: {
   concurso_titulo?: string;
   banca_examinadora?: string;

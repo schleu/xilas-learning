@@ -79,6 +79,7 @@ export interface QuizAlternativas {
 
 export interface Profile {
   id: string;
+  nickname?: string | null;
   display_name: string;
   avatar_url: string | null;
   show_in_global_ranking: boolean;

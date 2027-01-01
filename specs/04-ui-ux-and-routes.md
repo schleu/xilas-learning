@@ -11,7 +11,7 @@
 
 | Rota | Tela | Autenticação | Descrição |
 | :--- | :--- | :---: | :--- |
-| `/login` | Login / Cadastro | Pública | Supabase Auth (E-mail/Senha + Google opcional) |
+| `/login` | Login / Cadastro | Pública | Supabase Auth por Nickname e Senha via Edge Function `nickname-auth` (sem cadastro com e-mail) |
 | `/` | Dashboard | Privada | Próximas provas, prazos de inscrição, atalho de estudo e resumo de performance |
 | `/concursos` | Lista de Concursos | Privada | Cards/tabela com filtro de inscrição feita, banca, datas e botão "Adicionar via Link (IA)" ou manual |
 | `/concursos/novo` | Novo Concurso | Privada | Aba 1: Importar via Link (scraping IA); Aba 2: Formulário completo (revisão/manual) |
@@ -42,7 +42,7 @@
 ### 2.2 Sessão e Fluxo de Saída (Logout)
 
 - **Sidebar desktop (`AppShell`):** o rodapé exibe o botão de ícone `Sair` (`type="button"`, `aria-label="Sair"`) com tooltip `"Sair"` **sempre ativo** (tanto no modo expandido quanto no modo recolhido).
-- **Menu mobile (`mobileOpen` em `AppShell`):** o drawer mobile inclui um rodapé contendo o e-mail da conta (ou `"Modo local"`), alternância de tema e o botão `Sair` (ícone `LogOut` + rótulo `"Sair"`).
+- **Menu mobile (`mobileOpen` em `AppShell`):** o drawer mobile inclui um rodapé contendo o `@nickname` da conta (ou `"Modo local"`), alternância de tema e o botão `Sair` (ícone `LogOut` + rótulo `"Sair"`).
 - **Contrato resiliente de logout (`performSignOut` em `src/features/auth/signOut.ts` e `AuthContext.signOut` em `src/features/auth/AuthContext.tsx`):**
   - Quando `isSupabaseConfigured === true`, invoca `supabase.auth.signOut()`; em caso de `{ error }` retornado ou exceção lançada, executa fallback para `supabase.auth.signOut({ scope: "local" })`.
   - No bloco `finally`, limpa obrigatoriamente o estado local da sessão (`setSession(null)`), inclusive em modo local (`isSupabaseConfigured === false`).

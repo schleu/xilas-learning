@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useAuth } from "@/features/auth/AuthContext";
+import { getUserNickname } from "@/features/auth/nickname";
 import { supabase } from "@/lib/supabase";
 import {
   ALL_ATIVIDADE_TIPOS,
@@ -145,7 +146,12 @@ export function PerfilPage() {
           <CardHeader>
             <CardTitle className="text-base">Informações da Conta</CardTitle>
             <CardDescription>
-              E-mail: {user?.email ?? "Não conectado"} • Pontos acumulados:{" "}
+              Nickname:{" "}
+              {(() => {
+                const nick = getUserNickname(user, profile?.nickname);
+                return nick ? `@${nick}` : "Não conectado";
+              })()}{" "}
+              • Pontos acumulados:{" "}
               <strong>{profile?.total_points ?? 0} pts</strong>
             </CardDescription>
           </CardHeader>

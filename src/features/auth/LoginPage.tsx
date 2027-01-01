@@ -13,14 +13,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { authenticateWithNickname } from "@/lib/edgeFunctions";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { useAuth } from "./AuthContext";
+import { validateNickname } from "./nickname";
 
 export function LoginPage() {
   const { user, loading } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
+  const [nickname, setNickname] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -37,30 +38,38 @@ export function LoginPage() {
       return;
     }
 
+    const trimmedNickname = nickname.trim();
+    if (!trimmedNickname) {
+      toast.error("Informe seu nickname.");
+      return;
+    }
+
+    if (mode === "register") {
+      const validation = validateNickname(trimmedNickname);
+      if (!validation.valid) {
+        toast.error(validation.error);
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
-      if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
-        toast.success("Bem-vindo de volta ao xilas-learning!");
-      } else {
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              display_name: displayName.trim() || email.split("@")[0],
-            },
-          },
-        });
-        if (error) throw error;
-        toast.success(
-          "Conta criada! Verifique seu e-mail caso a confirmação esteja ativa.",
-        );
-      }
+      const res = await authenticateWithNickname({
+        action: mode,
+        nickname: trimmedNickname,
+        password,
+      });
+
+      const { error: sessionError } = await supabase.auth.setSession(
+        res.session,
+      );
+      if (sessionError) throw sessionError;
+
+      toast.success(
+        mode === "login"
+          ? "Bem-vindo de volta ao xilas-learning!"
+          : `Conta criada! Bem-vindo, @${res.nickname}.`,
+      );
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Erro ao autenticar usuário",
@@ -94,29 +103,26 @@ export function LoginPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === "register" && (
-              <div className="space-y-1.5">
-                <Label htmlFor="displayName">Nome / Apelido no Ranking</Label>
-                <Input
-                  id="displayName"
-                  placeholder="Ex.: Danilo Concurseiro"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  required
-                />
-              </div>
-            )}
-
             <div className="space-y-1.5">
-              <Label htmlFor="email">E-mail</Label>
+              <Label htmlFor="nickname">Nickname</Label>
               <Input
-                id="email"
-                type="email"
-                placeholder="voce@exemplo.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                id="nickname"
+                type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder="Ex.: danilo"
+                value={nickname}
+                onChange={(e) => setNickname(e.target.value)}
                 required
               />
+              {mode === "register" && (
+                <p className="text-xs text-muted-foreground">
+                  3 a 30 caracteres: letras, números, ponto, underline ou hífen
+                  (sem e-mail).
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">

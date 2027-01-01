@@ -31,3 +31,6 @@ verify_jwt = true
 
 [functions.generate-study-content]
 verify_jwt = true
+
+[functions.nickname-auth]
+verify_jwt = false
