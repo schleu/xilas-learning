@@ -40,7 +40,24 @@ export type LLMTaskKey =
   | "generate_activity"
   | "generate_questions"
   | "evaluate_written"
-  | "extract_questions_pdf";
+  | "extract_questions_pdf"
+  | "generate_study_content";
+
+export type StudyReferenceTipo =
+  | "lei"
+  | "livro"
+  | "artigo"
+  | "site"
+  | "edital"
+  | "outro";
+
+export interface StudyReference {
+  titulo: string;
+  tipo: StudyReferenceTipo;
+  autor_ou_orgao?: string;
+  url?: string;
+  observacao?: string;
+}
 
 export type LLMPreferences = Partial<Record<LLMTaskKey, LLMProviderId>>;
 
@@ -103,6 +120,8 @@ export interface ConteudoProgramatico {
   descricao: string | null;
   materia_id: string | null;
   concluido: boolean;
+  preparar_ia?: boolean;
+  preparar_ia_solicitado_em?: string | null;
   ordem: number;
   created_at: string;
 }
@@ -122,8 +141,12 @@ export interface Assunto {
   id: string;
   materia_id: string;
   user_id: string;
+  codigo?: string | null;
   titulo: string;
   descricao: string;
+  resumo?: string | null;
+  conteudo_completo?: string | null;
+  referencias?: StudyReference[] | null;
   ordem: number;
   created_at: string;
   updated_at: string;

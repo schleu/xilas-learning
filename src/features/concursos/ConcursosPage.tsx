@@ -1,5 +1,7 @@
+import { useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BookOpen,
   Calendar,
   CheckCircle2,
   Circle,
@@ -22,6 +24,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { sortConcursosByUpcoming } from "@/features/concursos/concursoSort";
+import { buildConcursoSlugMap } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import type { Concurso } from "@/types/database";
 
@@ -54,6 +58,16 @@ export function ConcursosPage() {
       return data as Concurso[];
     },
   });
+
+  const sortedConcursos = useMemo(
+    () => sortConcursosByUpcoming(concursos),
+    [concursos],
+  );
+
+  const concursoSlugMap = useMemo(
+    () => buildConcursoSlugMap(concursos),
+    [concursos],
+  );
 
   const toggleInscricao = useMutation({
     mutationFn: async ({
@@ -141,30 +155,42 @@ export function ConcursosPage() {
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {concursos.map((c) => (
+          {sortedConcursos.map((c) => (
             <Card key={c.id} className="flex flex-col">
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-lg">{c.titulo}</CardTitle>
+                  <div className="min-w-0 flex-1">
+                    <CardTitle
+                      className="line-clamp-2 text-lg leading-snug"
+                      title={c.titulo}
+                    >
+                      {c.titulo}
+                    </CardTitle>
                     {c.banca_examinadora && (
                       <CardDescription className="mt-1 flex items-center gap-1.5">
-                        <Building2 className="h-3.5 w-3.5" />
-                        Banca: {c.banca_examinadora}
+                        <Building2 className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">
+                          Banca: {c.banca_examinadora}
+                        </span>
                       </CardDescription>
                     )}
                   </div>
-                  <Badge variant={c.inscricao_feita ? "default" : "secondary"}>
+                  <Badge
+                    variant={c.inscricao_feita ? "default" : "secondary"}
+                    className="shrink-0"
+                  >
                     {c.inscricao_feita ? "Inscrito" : "Inscrição pendente"}
                   </Badge>
                 </div>
               </CardHeader>
 
-              <CardContent className="flex-1 space-y-3 text-sm">
-                {c.descricao && (
+              <CardContent className="flex flex-1 flex-col justify-between gap-4 text-sm">
+                {c.descricao ? (
                   <p className="line-clamp-2 text-muted-foreground">
                     {c.descricao}
                   </p>
+                ) : (
+                  <div />
                 )}
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
@@ -201,7 +227,7 @@ export function ConcursosPage() {
                 </div>
               </CardContent>
 
-              <CardFooter className="flex items-center justify-between gap-2 border-t pt-4">
+              <CardFooter className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
                 <Button
                   variant="ghost"
                   size="sm"
@@ -220,9 +246,21 @@ export function ConcursosPage() {
                   {c.inscricao_feita ? "Inscrição feita" : "Marcar inscrito"}
                 </Button>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Button size="sm" asChild>
+                    <Link
+                      to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}/estudar`}
+                    >
+                      <BookOpen className="h-4 w-4" />
+                      Estudar
+                    </Link>
+                  </Button>
                   <Button variant="outline" size="sm" asChild>
-                    <Link to={`/concursos/${c.id}`}>Abrir / Editar</Link>
+                    <Link
+                      to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}`}
+                    >
+                      Abrir / Editar
+                    </Link>
                   </Button>
                   <Button
                     variant="ghost"

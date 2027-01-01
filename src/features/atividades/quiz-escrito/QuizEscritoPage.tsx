@@ -123,6 +123,7 @@ export function QuizEscritoPage() {
         enunciado: current.enunciado,
         resposta_esperada: current.resposta_esperada ?? "",
         resposta_usuario: userAnswer.trim(),
+        assunto_id: current.assunto_id ?? undefined,
         nivel,
       });
 

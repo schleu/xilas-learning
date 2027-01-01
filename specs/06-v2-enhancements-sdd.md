@@ -18,9 +18,9 @@ Este documento consolida as especificações técnicas e funcionais da **Fase 7 
 
 ### 1.3 Modo Recolhido (Fechado) com Tooltip
 - Botão de alternância expandir/recolher no cabeçalho/borda da sidebar, com estado persistido em `localStorage` (`xilas_sidebar_collapsed`).
-- **Modo Aberto:** largura `w-64`, exibe ícone + rótulo textual de cada rota e controles de tema/sair com texto.
+- **Modo Aberto:** largura `w-64`, exibe ícone + rótulo textual de cada rota, controle de tema com texto e botão de ícone `Sair` (com tooltip `"Sair"` sempre ativo).
 - **Modo Fechado:** largura `w-16`, exibe **apenas os ícones** centralizados.
-- **Tooltips obrigatórios no modo fechado:** todos os itens de navegação (`Dashboard`, `Concursos`, `Estudo`, `Atividades`, `Ranking`, `Configurações`, `Perfil`), além dos botões de tema (`Tema Claro`/`Tema Escuro`), `Sair` e `Expandir menu`, devem exibir tooltip ao passar o mouse ou focar via teclado (usando `@radix-ui/react-tooltip` ou componente `Tooltip` em `src/components/ui/tooltip.tsx`).
+- **Tooltips obrigatórios:** todos os itens de navegação (`Dashboard`, `Concursos`, `Estudo`, `Atividades`, `Ranking`, `Configurações`, `Perfil`), além de `Tema Claro`/`Tema Escuro` e `Expandir menu`, devem exibir tooltip no modo fechado ao passar o mouse ou focar via teclado (usando `@radix-ui/react-tooltip` ou componente `Tooltip` em `src/components/ui/tooltip.tsx`). O botão de ícone `Sair` no desktop mantém o tooltip `"Sair"` sempre ativo (aberto e fechado), e o menu mobile exibe rodapé com alternância de tema e botão `Sair` (conforme [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md) §2.2 / `CA-AUTH-01`).
 
 ---
 

@@ -14,7 +14,8 @@ export type LLMTaskKey =
   | "generate_activity"
   | "generate_questions"
   | "evaluate_written"
-  | "extract_questions_pdf";
+  | "extract_questions_pdf"
+  | "generate_study_content";
 
 export async function requireAuth(
   req: Request,

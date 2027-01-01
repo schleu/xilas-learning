@@ -1,5 +1,10 @@
 import { supabase } from "@/lib/supabase";
-import type { AtividadeNivel, QuizAlternativas, QuizOpcao } from "@/types/database";
+import type {
+  AtividadeNivel,
+  QuizAlternativas,
+  QuizOpcao,
+  StudyReference,
+} from "@/types/database";
 
 interface EdgeEnvelope<T> {
   ok: boolean;
@@ -90,6 +95,8 @@ export function evaluateWrittenAnswer(payload: {
   enunciado: string;
   resposta_esperada: string;
   resposta_usuario: string;
+  assunto_id?: string;
+  conteudo_base?: string;
   nivel: AtividadeNivel;
 }) {
   return invokeFunction<WrittenEvaluationResult>(
@@ -115,8 +122,11 @@ export type GeneratedQuizEscrito = {
 export function generateActivityContent<T>(payload: {
   tipo: "flashcard" | "flipcard" | "quiz" | "quiz_escrito";
   materia_nome: string;
+  assunto_id?: string;
   assunto_titulo: string;
   assunto_descricao: string;
+  assunto_resumo?: string;
+  assunto_conteudo?: string;
   nivel: AtividadeNivel;
   quantidade: number;
   existing_items?: string[];
@@ -169,5 +179,24 @@ export function listLlmProviders() {
   return invokeFunction<{ providers: LlmProviderCatalogItem[] }>(
     "list-llm-providers",
     {},
+  );
+}
+
+export interface GeneratedStudyContent {
+  resumo: string;
+  conteudo_completo: string;
+  referencias: StudyReference[];
+}
+
+export function generateStudyContent(payload: {
+  concurso_titulo?: string;
+  banca_examinadora?: string;
+  materia_nome: string;
+  assunto_titulo: string;
+  assunto_descricao?: string;
+}) {
+  return invokeFunction<GeneratedStudyContent>(
+    "generate-study-content",
+    payload,
   );
 }

@@ -57,3 +57,5 @@ A implementação foi executada em **fases incrementais**, validadas contra as e
 
 ## Manutenção e Deploy (Vercel)
 - [x] Configurar fallback SPA em `vercel.json` (`rewrites` → `/index.html`) para suportar acesso direto (deep links) e reload em rotas client-side como `/estudo`, conforme [`specs/00-overview-and-architecture.md`](00-overview-and-architecture.md) e [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md).
+- [x] Corrigir fluxo de saída (Logout / botão `Sair`) no desktop e mobile com fallback local resiliente (`src/features/auth/signOut.ts`, `AuthContext.tsx`, `AppShell.tsx`), testes unitários (`tests/signOut.test.ts`) e verificação de `CA-AUTH-01`, conforme [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md) §2.2.
+- [x] Adicionar opção de visualizar/ocultar senha em todos os campos de senha via componente reutilizável `PasswordInput` (`src/components/ui/password-input.tsx`), aplicado em `src/features/auth/LoginPage.tsx`, conforme [`specs/04-ui-ux-and-routes.md`](04-ui-ux-and-routes.md) §2.3 (`CA-AUTH-02`).

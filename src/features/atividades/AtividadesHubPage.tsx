@@ -1,13 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import {
-  CheckSquare,
-  FilePenLine,
-  Layers,
-  Repeat,
-  Settings2,
-  ShieldAlert,
-} from "lucide-react";
+import { Settings2 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
+import { ActivityIcon } from "@/components/ui/activity-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,7 +24,6 @@ const ACTIVITIES: Array<{
   slug: string;
   title: string;
   description: string;
-  icon: typeof Layers;
   badge: string;
 }> = [
   {
@@ -39,7 +32,6 @@ const ACTIVITIES: Array<{
     title: "Flashcards",
     description:
       "Revise assuntos com tópicos curtos em poucas palavras para memorização rápida.",
-    icon: Layers,
     badge: "Com ou Sem Tempo",
   },
   {
@@ -48,7 +40,6 @@ const ACTIVITIES: Array<{
     title: "Flipcards",
     description:
       "Pergunta na frente e resposta no verso, com giro automático configurável em segundos.",
-    icon: Repeat,
     badge: "Giro Automático",
   },
   {
@@ -57,7 +48,6 @@ const ACTIVITIES: Array<{
     title: "Quiz",
     description:
       "1 pergunta por vez com 5 alternativas (a, b, c, d, e) e pontuação por nível.",
-    icon: CheckSquare,
     badge: "5 Opções (a–e)",
   },
   {
@@ -66,7 +56,6 @@ const ACTIVITIES: Array<{
     title: "Quiz Escrito",
     description:
       "1 pergunta discursiva onde você escreve a resposta e recebe avaliação inteligente via IA.",
-    icon: FilePenLine,
     badge: "Correção IA",
   },
   {
@@ -75,7 +64,6 @@ const ACTIVITIES: Array<{
     title: "Simulado",
     description:
       "Conjunto de quizzes com tempo fixo, pontuação sem tempo e bloqueio de saída da janela.",
-    icon: ShieldAlert,
     badge: "Modo Prova",
   },
 ];
@@ -136,8 +124,8 @@ export function AtividadesHubPage() {
           <Card key={act.slug} className="flex flex-col justify-between">
             <CardHeader>
               <div className="flex items-center justify-between">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <act.icon className="h-5 w-5" />
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+                  <ActivityIcon tipo={act.tipo} className="h-5 w-5" />
                 </div>
                 <Badge variant="secondary">{act.badge}</Badge>
               </div>

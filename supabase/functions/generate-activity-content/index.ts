@@ -2,12 +2,19 @@ import { z } from "https://esm.sh/zod@3.25.28";
 import { createAIProviderForTask } from "../_shared/ai/factory.ts";
 import { getUserLlmPreference, requireAuth } from "../_shared/auth.ts";
 import { corsHeaders, errorResponse, jsonResponse } from "../_shared/cors.ts";
+import {
+  fetchAssuntoStudyContext,
+  formatStudyContextForPrompt,
+} from "../_shared/studyContext.ts";
 
 const requestSchema = z.object({
   tipo: z.enum(["flashcard", "flipcard", "quiz", "quiz_escrito"]),
   materia_nome: z.string().min(1),
+  assunto_id: z.string().uuid().optional(),
   assunto_titulo: z.string().min(1),
   assunto_descricao: z.string().default(""),
+  assunto_resumo: z.string().optional(),
+  assunto_conteudo: z.string().optional(),
   nivel: z
     .enum(["iniciante", "intermediario", "avancado", "especialista"])
     .default("intermediario"),
@@ -112,12 +119,25 @@ Deno.serve(async (req) => {
     const {
       tipo,
       materia_nome,
+      assunto_id,
       assunto_titulo,
       assunto_descricao,
+      assunto_resumo,
+      assunto_conteudo,
       nivel,
       quantidade,
       existing_items,
     } = parsed.data;
+
+    const studyContext = await fetchAssuntoStudyContext(
+      auth.supabase,
+      assunto_id,
+      {
+        resumo: assunto_resumo,
+        conteudo_completo: assunto_conteudo,
+      },
+    );
+    const studyContextBlock = formatStudyContextForPrompt(studyContext, 8000);
 
     const taskKey =
       tipo === "flashcard" || tipo === "flipcard"
@@ -138,7 +158,21 @@ Deno.serve(async (req) => {
             .join("\n")}`
         : "";
 
-    const baseContext = `Matéria: ${materia_nome}\nAssunto: ${assunto_titulo}\nDescrição: ${assunto_descricao}\nNível: ${nivel}\nQuantidade exata desejada: ${quantidade}${existingBlock}`;
+    const baseContext = [
+      `Matéria: ${materia_nome}`,
+      `Assunto: ${assunto_titulo}`,
+      `Descrição: ${assunto_descricao}`,
+      `Nível: ${nivel}`,
+      `Quantidade exata desejada: ${quantidade}`,
+      studyContextBlock,
+      existingBlock,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+    const studyGroundingRule = studyContextBlock
+      ? "Quando o MATERIAL DE ESTUDO DO ASSUNTO for fornecido, baseie os itens diretamente nesse material (conceitos, regras, legislação, tabelas e pegadinhas descritas nele) sem contradizê-lo."
+      : "";
 
     const noDuplicateRule =
       "Regra obrigatória: NÃO gere perguntas iguais às já existentes nem repita perguntas dentro do mesmo lote (questões similares sob outro ângulo são permitidas).";
@@ -162,7 +196,7 @@ Deno.serve(async (req) => {
           },
           required: ["items"],
         },
-        systemPrompt: `Gere flashcards de estudo para concursos públicos em português. Cada flashcard deve conter de 3 a 5 tópicos MUITO curtos (no máximo 6 palavras por tópico). ${noDuplicateRule}`,
+        systemPrompt: `Gere flashcards de estudo para concursos públicos em português. Cada flashcard deve conter de 3 a 5 tópicos MUITO curtos (no máximo 6 palavras por tópico). ${studyGroundingRule} ${noDuplicateRule}`,
         userPrompt: baseContext,
         parse: (raw) => flashcardOut.parse(raw),
       });
@@ -194,7 +228,7 @@ Deno.serve(async (req) => {
           },
           required: ["items"],
         },
-        systemPrompt: `Gere flipcards (frente: pergunta direta, verso: resposta objetiva) para concursos públicos em português. ${noDuplicateRule}`,
+        systemPrompt: `Gere flipcards (frente: pergunta direta, verso: resposta objetiva) para concursos públicos em português. ${studyGroundingRule} ${noDuplicateRule}`,
         userPrompt: baseContext,
         parse: (raw) => flipcardOut.parse(raw),
       });
@@ -246,7 +280,7 @@ Deno.serve(async (req) => {
           },
           required: ["items"],
         },
-        systemPrompt: `Gere questões estilo banca de concurso público em português com EXATAMENTE 5 alternativas (a, b, c, d, e), apenas uma correta, e uma explicação concisa. ${noDuplicateRule}`,
+        systemPrompt: `Gere questões estilo banca de concurso público em português com EXATAMENTE 5 alternativas (a, b, c, d, e), apenas uma correta, e uma explicação concisa. ${studyGroundingRule} ${noDuplicateRule}`,
         userPrompt: baseContext,
         parse: (raw) => quizOut.parse(raw),
       });
@@ -278,7 +312,7 @@ Deno.serve(async (req) => {
         },
         required: ["items"],
       },
-      systemPrompt: `Gere questões discursivas curtas para concursos públicos em português com enunciado claro, resposta esperada objetiva e explicação. ${noDuplicateRule}`,
+      systemPrompt: `Gere questões discursivas curtas para concursos públicos em português com enunciado claro, resposta esperada objetiva e explicação. ${studyGroundingRule} ${noDuplicateRule}`,
       userPrompt: baseContext,
       parse: (raw) => quizEscritoOut.parse(raw),
     });

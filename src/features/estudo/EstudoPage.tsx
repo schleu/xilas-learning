@@ -2,6 +2,8 @@ import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BookOpen,
+  ChevronDown,
+  ChevronRight,
   FileUp,
   Layers,
   ListPlus,
@@ -28,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/features/auth/AuthContext";
 import { ImportPdfQuestionsModal } from "@/features/estudo/ImportPdfQuestionsModal";
 import { parseAssuntosFromText } from "@/features/estudo/parseAssuntosList";
+import { buildMateriaSlugMap } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import type { Concurso, Materia } from "@/types/database";
 
@@ -51,6 +54,7 @@ export function EstudoPage() {
   const [concursoId, setConcursoId] = useState("");
   const [cor, setCor] = useState(PRESET_COLORS[0]);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [addCardOpen, setAddCardOpen] = useState(false);
 
   // Bulk import by text
   const [bulkText, setBulkText] = useState("");
@@ -74,7 +78,7 @@ export function EstudoPage() {
   });
 
   const { data: concursos = [] } = useQuery({
-    queryKey: ["concursos"],
+    queryKey: ["concursos-options"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("concursos")
@@ -84,6 +88,11 @@ export function EstudoPage() {
       return data as Pick<Concurso, "id" | "titulo">[];
     },
   });
+
+  const materiaSlugMap = useMemo(
+    () => buildMateriaSlugMap(materias),
+    [materias],
+  );
 
   // Contagens de assuntos e atividades (total geral = flashcards + flipcards + questoes) por matéria
   const { data: countsByMateria } = useQuery({
@@ -251,13 +260,33 @@ export function EstudoPage() {
         </Button>
       </div>
 
-      {/* Card com altura fixa no desktop para não movimentar a tela ao alternar abas */}
-      <Card className="flex flex-col md:h-[300px]">
-        <CardHeader className="shrink-0 pb-3">
-          <CardTitle className="text-base">
-            Adicionar Matérias e Assuntos
-          </CardTitle>
+      {/* Card recolhível (inicia fechado) com altura fixa quando aberto no desktop */}
+      <Card className={addCardOpen ? "flex flex-col md:h-[300px]" : ""}>
+        <CardHeader className={addCardOpen ? "shrink-0 pb-3" : "py-3.5"}>
+          <button
+            type="button"
+            aria-expanded={addCardOpen}
+            onClick={() => setAddCardOpen((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-md"
+          >
+            <div className="min-w-0">
+              <CardTitle className="text-base">
+                Adicionar Matérias e Assuntos
+              </CardTitle>
+              {!addCardOpen && (
+                <CardDescription className="mt-0.5 text-xs">
+                  Criar nova matéria ou importar lista do edital
+                </CardDescription>
+              )}
+            </div>
+            {addCardOpen ? (
+              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+            ) : (
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            )}
+          </button>
         </CardHeader>
+        {addCardOpen && (
         <CardContent className="flex-1 overflow-hidden flex flex-col">
           <Tabs
             defaultValue="individual"
@@ -440,6 +469,7 @@ export function EstudoPage() {
             </TabsContent>
           </Tabs>
         </CardContent>
+        )}
       </Card>
 
       {isLoading ? (
@@ -464,17 +494,18 @@ export function EstudoPage() {
           {materias.map((m) => {
             const qtdAssuntos = countsByMateria?.assuntosMap.get(m.id) ?? 0;
             const qtdAtividades = countsByMateria?.atividadesMap.get(m.id) ?? 0;
+            const materiaSlug = materiaSlugMap.get(m.id) ?? m.id;
 
             return (
               <Card
                 key={m.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => navigate(`/estudo/${m.id}`)}
+                onClick={() => navigate(`/estudo/${materiaSlug}`)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" || e.key === " ") {
                     e.preventDefault();
-                    navigate(`/estudo/${m.id}`);
+                    navigate(`/estudo/${materiaSlug}`);
                   }
                 }}
                 className="flex flex-col justify-between cursor-pointer transition-all hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

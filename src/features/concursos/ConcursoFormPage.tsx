@@ -1,8 +1,9 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   BookPlus,
   FileUp,
   Link2,
@@ -31,6 +32,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/features/auth/AuthContext";
 import { scrapeConcurso } from "@/lib/edgeFunctions";
+import {
+  buildConcursoSlugMap,
+  CONCURSO_RESERVED_SLUGS,
+  resolveItemBySlugOrId,
+} from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import type {
   Concurso,
@@ -89,11 +95,42 @@ async function computeSha256Hex(input: ArrayBuffer | string): Promise<string> {
 }
 
 export function ConcursoFormPage() {
-  const { id } = useParams<{ id: string }>();
-  const isEditing = Boolean(id);
+  const { concursoSlug } = useParams<{ concursoSlug?: string }>();
+  const isEditing = Boolean(concursoSlug);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { user } = useAuth();
+
+  const { data: allConcursos = [], isLoading: loadingConcursos } = useQuery({
+    queryKey: ["concursos"],
+    enabled: isEditing,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("concursos")
+        .select("*")
+        .order("data_prova", { ascending: true, nullsFirst: false });
+      if (error) throw error;
+      return data as Concurso[];
+    },
+  });
+
+  const resolvedConcurso = useMemo(
+    () =>
+      resolveItemBySlugOrId(allConcursos, concursoSlug, (c) => c.titulo, {
+        reserved: CONCURSO_RESERVED_SLUGS,
+        fallbackPrefix: "concurso",
+      }),
+    [allConcursos, concursoSlug],
+  );
+
+  const id = resolvedConcurso.item?.id;
+  const canonicalSlug = resolvedConcurso.slug;
+
+  useEffect(() => {
+    if (resolvedConcurso.matchedById && canonicalSlug) {
+      navigate(`/concursos/${canonicalSlug}`, { replace: true });
+    }
+  }, [resolvedConcurso.matchedById, canonicalSlug, navigate]);
 
   // Scraping state
   const [importMode, setImportMode] = useState<ImportMode>("link");
@@ -104,6 +141,7 @@ export function ConcursoFormPage() {
   const [warnings, setWarnings] = useState<string[]>([]);
   const [duplicateConcurso, setDuplicateConcurso] = useState<{
     id: string;
+    slug: string;
     titulo: string;
   } | null>(null);
   const [scrapedMeta, setScrapedMeta] = useState<Record<string, unknown> | null>(
@@ -135,7 +173,7 @@ export function ConcursoFormPage() {
 
   const { data: existingData } = useQuery({
     queryKey: ["concurso", id],
-    enabled: isEditing,
+    enabled: Boolean(id),
     queryFn: async () => {
       const [{ data: concurso, error: cErr }, { data: items, error: iErr }] =
         await Promise.all([
@@ -228,11 +266,18 @@ export function ConcursoFormPage() {
       if (!force && user) {
         const { data: existingList } = await supabase
           .from("concursos")
-          .select("id, titulo, source_url, edital_url, scraped_metadata")
+          .select("id, titulo, created_at, source_url, edital_url, scraped_metadata")
           .eq("user_id", user.id);
 
         if (existingList && existingList.length > 0) {
-          let match: { id: string; titulo: string } | null = null;
+          const slugMap = buildConcursoSlugMap(
+            existingList as Array<{
+              id: string;
+              titulo: string;
+              created_at?: string | null;
+            }>,
+          );
+          let match: { id: string; slug: string; titulo: string } | null = null;
 
           if (importMode === "link") {
             const targetUrl = normalizeUrlForCompare(scrapeUrl);
@@ -245,7 +290,12 @@ export function ConcursoFormPage() {
               );
             });
             if (found) {
-              match = { id: found.id as string, titulo: found.titulo as string };
+              const foundId = found.id as string;
+              match = {
+                id: foundId,
+                slug: slugMap.get(foundId) ?? foundId,
+                titulo: found.titulo as string,
+              };
             }
           } else if (importMode === "pdf" && pdfFile) {
             const found = existingList.find((c) => {
@@ -258,7 +308,12 @@ export function ConcursoFormPage() {
               );
             });
             if (found) {
-              match = { id: found.id as string, titulo: found.titulo as string };
+              const foundId = found.id as string;
+              match = {
+                id: foundId,
+                slug: slugMap.get(foundId) ?? foundId,
+                titulo: found.titulo as string,
+              };
             }
           } else if (importMode === "texto" && sourceHash) {
             const found = existingList.find((c) => {
@@ -267,7 +322,12 @@ export function ConcursoFormPage() {
               return meta.source_hash === sourceHash;
             });
             if (found) {
-              match = { id: found.id as string, titulo: found.titulo as string };
+              const foundId = found.id as string;
+              match = {
+                id: foundId,
+                slug: slugMap.get(foundId) ?? foundId,
+                titulo: found.titulo as string,
+              };
             }
           }
 
@@ -377,18 +437,32 @@ export function ConcursoFormPage() {
 
   const createMateriaFromConteudo = async (item: DraftConteudo) => {
     if (!user) return;
-    const { error } = await supabase.from("materias").insert({
-      user_id: user.id,
-      concurso_id: id ?? null,
-      nome: item.titulo,
-      descricao: item.descricao || null,
-    });
-    if (error) {
-      toast.error(error.message);
-    } else {
-      queryClient.invalidateQueries({ queryKey: ["materias"] });
-      toast.success(`Matéria "${item.titulo}" criada no módulo de Estudo!`);
+    const { data: created, error } = await supabase
+      .from("materias")
+      .insert({
+        user_id: user.id,
+        concurso_id: id ?? null,
+        nome: item.titulo,
+        descricao: item.descricao || null,
+      })
+      .select("id")
+      .single();
+    if (error || !created) {
+      toast.error(error?.message ?? "Erro ao criar matéria.");
+      return;
     }
+
+    if (item.id) {
+      await supabase
+        .from("conteudos_programaticos")
+        .update({ materia_id: created.id as string })
+        .eq("id", item.id);
+    }
+
+    queryClient.invalidateQueries({ queryKey: ["materias"] });
+    queryClient.invalidateQueries({ queryKey: ["concurso", id] });
+    queryClient.invalidateQueries({ queryKey: ["concurso-estudo-conteudos", id] });
+    toast.success(`Matéria "${item.titulo}" criada no módulo de Estudo!`);
   };
 
   const saveMutation = useMutation({
@@ -483,22 +557,55 @@ export function ConcursoFormPage() {
     .map((item, index) => ({ item, index }))
     .filter((x) => x.item.tipo === "especifico");
 
+  if (isEditing && loadingConcursos) {
+    return (
+      <div className="space-y-4">
+        <div className="h-14 animate-pulse rounded-xl bg-muted/40" />
+        <div className="h-96 animate-pulse rounded-xl bg-muted/40" />
+      </div>
+    );
+  }
+
+  if (isEditing && !id) {
+    return (
+      <Card className="border-dashed">
+        <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+          <BookOpen className="mb-3 h-10 w-10 text-muted-foreground" />
+          <h1 className="text-lg font-semibold">Concurso não encontrado</h1>
+          <Button asChild className="mt-4">
+            <Link to="/concursos">Voltar para Concursos</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" asChild>
-          <Link to="/concursos">
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {isEditing ? "Editar Concurso" : "Novo Concurso"}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            Importe automaticamente via link, arquivo .pdf ou texto do edital.
-          </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-3">
+          <Button variant="ghost" size="icon" asChild>
+            <Link to="/concursos">
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+          </Button>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {isEditing ? "Editar Concurso" : "Novo Concurso"}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Importe automaticamente via link, arquivo .pdf ou texto do edital.
+            </p>
+          </div>
         </div>
+        {isEditing && id && (
+          <Button asChild className="shrink-0">
+            <Link to={`/concursos/${canonicalSlug ?? id}/estudar`}>
+              <BookOpen className="h-4 w-4" />
+              Estudar
+            </Link>
+          </Button>
+        )}
       </div>
 
       {/* Card Scraping IA (Link, PDF ou Texto) */}
@@ -619,7 +726,7 @@ export function ConcursoFormPage() {
                 </p>
                 <div className="flex flex-wrap gap-2">
                   <Button size="sm" asChild>
-                    <Link to={`/concursos/${duplicateConcurso.id}`}>
+                    <Link to={`/concursos/${duplicateConcurso.slug}`}>
                       Abrir Concurso Existente
                     </Link>
                   </Button>

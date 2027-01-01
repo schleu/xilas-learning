@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   BookOpen,
@@ -17,6 +18,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { sortConcursosByUpcoming } from "@/features/concursos/concursoSort";
+import { buildConcursoSlugMap } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import type { Concurso } from "@/types/database";
 
@@ -27,12 +30,20 @@ export function DashboardPage() {
       const { data, error } = await supabase
         .from("concursos")
         .select("*")
-        .order("data_prova", { ascending: true, nullsFirst: false })
-        .limit(4);
+        .order("data_prova", { ascending: true, nullsFirst: false });
       if (error) throw error;
       return data as Concurso[];
     },
   });
+
+  const concursoSlugMap = useMemo(
+    () => buildConcursoSlugMap(concursos),
+    [concursos],
+  );
+  const upcomingConcursos = useMemo(
+    () => sortConcursosByUpcoming(concursos).slice(0, 4),
+    [concursos],
+  );
 
   const { data: materiasCount = 0 } = useQuery({
     queryKey: ["materias-count"],
@@ -151,10 +162,10 @@ export function DashboardPage() {
             </p>
           ) : (
             <div className="space-y-2.5">
-              {concursos.map((c) => (
+              {upcomingConcursos.map((c) => (
                 <Link
                   key={c.id}
-                  to={`/concursos/${c.id}`}
+                  to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}`}
                   className="flex items-center justify-between rounded-lg border p-3 transition-colors hover:bg-accent"
                 >
                   <div>

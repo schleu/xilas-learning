@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   BookOpen,
   FileSpreadsheet,
@@ -20,6 +22,7 @@ import { XilasLogo } from "@/components/layout/XilasLogo";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useAuth } from "@/features/auth/AuthContext";
+import { isSupabaseConfigured } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
 const SIDEBAR_STORAGE_KEY = "xilas_sidebar_collapsed";
@@ -36,6 +39,9 @@ const navItems = [
 
 export function AppShell() {
   const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [signingOut, setSigningOut] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(() => {
     try {
@@ -54,6 +60,24 @@ export function AppShell() {
     const next = !dark;
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
+  };
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      await signOut();
+      queryClient.clear();
+      setMobileOpen(false);
+      toast.success(
+        isSupabaseConfigured
+          ? "Você saiu da sua conta."
+          : "Sessão local encerrada.",
+      );
+      navigate("/login", { replace: true });
+    } finally {
+      setSigningOut(false);
+    }
   };
 
   const toggleCollapsed = () => {
@@ -185,16 +209,14 @@ export function AppShell() {
               </Button>
             </Tooltip>
 
-            <Tooltip
-              content="Sair"
-              side="right"
-              disabled={!collapsed}
-            >
+            <Tooltip content="Sair" side="right">
               <Button
+                type="button"
                 variant="ghost"
                 size="icon"
                 className="h-9 w-9"
-                onClick={signOut}
+                onClick={handleSignOut}
+                disabled={signingOut}
                 aria-label="Sair"
               >
                 <LogOut className="h-4 w-4" />
@@ -243,6 +265,39 @@ export function AppShell() {
                 {item.label}
               </NavLink>
             ))}
+            <div className="mt-2 border-t pt-2 space-y-2">
+              <div className="truncate px-3 text-xs text-muted-foreground">
+                {user?.email ?? "Modo local"}
+              </div>
+              <div className="flex items-center gap-2 px-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="flex-1"
+                  onClick={toggleTheme}
+                  aria-label={dark ? "Tema Claro" : "Tema Escuro"}
+                >
+                  {dark ? (
+                    <Sun className="h-4 w-4" />
+                  ) : (
+                    <Moon className="h-4 w-4" />
+                  )}
+                  {dark ? "Claro" : "Escuro"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleSignOut}
+                  disabled={signingOut}
+                  aria-label="Sair"
+                >
+                  <LogOut className="h-4 w-4" />
+                  Sair
+                </Button>
+              </div>
+            </div>
           </nav>
         )}
 

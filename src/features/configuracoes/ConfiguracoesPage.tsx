@@ -106,6 +106,12 @@ const LLM_TASKS: Array<{
     description: "Extração e identificação de matéria/assunto em provas em PDF.",
     suggestion: "Sugestão: Gemini Free",
   },
+  {
+    key: "generate_study_content",
+    label: "Gerar Conteúdo de Estudo",
+    description: "Criação de resumo, conteúdo completo e referências por assunto no modo Estudar Concurso.",
+    suggestion: "Sugestão: Gemini Free",
+  },
 ];
 
 export function ConfiguracoesPage() {

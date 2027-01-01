@@ -7,6 +7,7 @@ import {
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import { performSignOut } from "./signOut";
 
 interface AuthContextValue {
   session: Session | null;
@@ -52,9 +53,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = async () => {
-    if (isSupabaseConfigured) {
-      await supabase.auth.signOut();
-    }
+    await performSignOut({
+      isConfigured: isSupabaseConfigured,
+      auth: supabase.auth,
+      clearLocalSession: () => setSession(null),
+    });
   };
 
   return (

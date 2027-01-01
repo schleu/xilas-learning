@@ -1,7 +1,8 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  BookOpen,
   FileUp,
   ListPlus,
   Loader2,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
+import { ActivityIcon } from "@/components/ui/activity-icons";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,6 +37,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { StudyMarkdown } from "@/components/ui/study-markdown";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -49,6 +52,7 @@ import {
   type GeneratedQuiz,
   type GeneratedQuizEscrito,
 } from "@/lib/edgeFunctions";
+import { resolveItemBySlugOrId } from "@/lib/slug";
 import { supabase } from "@/lib/supabase";
 import {
   ALL_ATIVIDADE_TIPOS,
@@ -83,7 +87,7 @@ const ASSUNTO_ATIVIDADES: Array<{
 ];
 
 export function MateriaDetailPage() {
-  const { materiaId } = useParams<{ materiaId: string }>();
+  const { materiaSlug } = useParams<{ materiaSlug?: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -93,7 +97,8 @@ export function MateriaDetailPage() {
   const [assuntoDesc, setAssuntoDesc] = useState("");
   const [assuntosListaText, setAssuntosListaText] = useState("");
 
-  // Modais: Config IA + Importar PDF
+  // Modais: Adicionar Assuntos + Config IA + Importar PDF
+  const [addAssuntoModalOpen, setAddAssuntoModalOpen] = useState(false);
   const [aiConfigModalOpen, setAiConfigModalOpen] = useState(false);
   const [pdfModalOpen, setPdfModalOpen] = useState(false);
 
@@ -184,19 +189,34 @@ export function MateriaDetailPage() {
     [enabledActivities],
   );
 
-  const { data: materia } = useQuery({
-    queryKey: ["materia", materiaId],
-    enabled: Boolean(materiaId),
+  const { data: allMaterias = [], isLoading: loadingMaterias } = useQuery({
+    queryKey: ["materias"],
     queryFn: async () => {
       const { data, error } = await supabase
         .from("materias")
         .select("*")
-        .eq("id", materiaId!)
-        .single();
+        .order("created_at", { ascending: false });
       if (error) throw error;
-      return data as Materia;
+      return data as Materia[];
     },
   });
+
+  const resolvedMateria = useMemo(
+    () =>
+      resolveItemBySlugOrId(allMaterias, materiaSlug, (m) => m.nome, {
+        fallbackPrefix: "materia",
+      }),
+    [allMaterias, materiaSlug],
+  );
+
+  const materia = resolvedMateria.item;
+  const materiaId = materia?.id;
+
+  useEffect(() => {
+    if (resolvedMateria.matchedById && resolvedMateria.slug) {
+      navigate(`/estudo/${resolvedMateria.slug}`, { replace: true });
+    }
+  }, [resolvedMateria.matchedById, resolvedMateria.slug, navigate]);
 
   const { data: assuntos = [] } = useQuery({
     queryKey: ["assuntos", materiaId],
@@ -289,6 +309,7 @@ export function MateriaDetailPage() {
     onSuccess: () => {
       setAssuntoTitulo("");
       setAssuntoDesc("");
+      setAddAssuntoModalOpen(false);
       queryClient.invalidateQueries({ queryKey: ["assuntos", materiaId] });
       queryClient.invalidateQueries({ queryKey: ["estudo-counts"] });
       toast.success("Assunto adicionado!");
@@ -315,6 +336,7 @@ export function MateriaDetailPage() {
     },
     onSuccess: (count) => {
       setAssuntosListaText("");
+      setAddAssuntoModalOpen(false);
       queryClient.invalidateQueries({ queryKey: ["assuntos", materiaId] });
       queryClient.invalidateQueries({ queryKey: ["estudo-counts"] });
       toast.success(`${count} assunto(s) importado(s) com sucesso!`);
@@ -512,8 +534,11 @@ export function MateriaDetailPage() {
         const res = await generateActivityContent<GeneratedFlashcard>({
           tipo,
           materia_nome: materia.nome,
+          assunto_id: assunto.id,
           assunto_titulo: assunto.titulo,
           assunto_descricao: assunto.descricao,
+          assunto_resumo: assunto.resumo ?? "",
+          assunto_conteudo: assunto.conteudo_completo ?? "",
           nivel: targetNivel,
           quantidade: qtd,
           existing_items: existingItems,
@@ -538,8 +563,11 @@ export function MateriaDetailPage() {
         const res = await generateActivityContent<GeneratedFlipcard>({
           tipo,
           materia_nome: materia.nome,
+          assunto_id: assunto.id,
           assunto_titulo: assunto.titulo,
           assunto_descricao: assunto.descricao,
+          assunto_resumo: assunto.resumo ?? "",
+          assunto_conteudo: assunto.conteudo_completo ?? "",
           nivel: targetNivel,
           quantidade: qtd,
           existing_items: existingItems,
@@ -565,8 +593,11 @@ export function MateriaDetailPage() {
         const res = await generateActivityContent<GeneratedQuiz>({
           tipo,
           materia_nome: materia.nome,
+          assunto_id: assunto.id,
           assunto_titulo: assunto.titulo,
           assunto_descricao: assunto.descricao,
+          assunto_resumo: assunto.resumo ?? "",
+          assunto_conteudo: assunto.conteudo_completo ?? "",
           nivel: targetNivel,
           quantidade: qtd,
           existing_items: existingItems,
@@ -596,8 +627,11 @@ export function MateriaDetailPage() {
         const res = await generateActivityContent<GeneratedQuizEscrito>({
           tipo,
           materia_nome: materia.nome,
+          assunto_id: assunto.id,
           assunto_titulo: assunto.titulo,
           assunto_descricao: assunto.descricao,
+          assunto_resumo: assunto.resumo ?? "",
+          assunto_conteudo: assunto.conteudo_completo ?? "",
           nivel: targetNivel,
           quantidade: qtd,
           existing_items: existingItems,
@@ -708,6 +742,28 @@ export function MateriaDetailPage() {
     return rows;
   };
 
+  if (loadingMaterias) {
+    return (
+      <div className="space-y-4">
+        <div className="h-14 animate-pulse rounded-xl bg-muted/40" />
+        <div className="h-96 animate-pulse rounded-xl bg-muted/40" />
+      </div>
+    );
+  }
+
+  if (!materia || !materiaId) {
+    return (
+      <Card className="border-dashed">
+        <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+          <h1 className="text-lg font-semibold">Matéria não encontrada</h1>
+          <Button asChild className="mt-4">
+            <Link to="/estudo">Voltar para Estudo</Link>
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -753,6 +809,15 @@ export function MateriaDetailPage() {
           <Button
             type="button"
             variant="outline"
+            onClick={() => setAddAssuntoModalOpen(true)}
+          >
+            <Plus className="h-4 w-4" />
+            Adicionar Assuntos
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
             onClick={() => setPdfModalOpen(true)}
           >
             <FileUp className="h-4 w-4" />
@@ -760,7 +825,8 @@ export function MateriaDetailPage() {
           </Button>
 
           <Button asChild>
-            <Link to={`/atividades?materia=${materiaId}`}>
+            <Link to={`/estudo/${resolvedMateria.slug ?? materiaId}/estudar`}>
+              <BookOpen className="h-4 w-4" />
               Praticar Matéria
             </Link>
           </Button>
@@ -784,126 +850,50 @@ export function MateriaDetailPage() {
         </TabsList>
 
         {/* ASSUNTOS */}
-        <TabsContent value="assuntos" className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Adicionar Assuntos</CardTitle>
-              <CardDescription>
-                Cadastre manualmente ou cole uma lista numerada de texto do
-                edital.
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Tabs defaultValue="unico">
-                <TabsList>
-                  <TabsTrigger value="unico">Assunto Único</TabsTrigger>
-                  <TabsTrigger value="lista">
-                    <ListPlus className="mr-1.5 h-3.5 w-3.5" />
-                    Importar
-                  </TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="unico">
-                  <form
-                    onSubmit={(e: FormEvent) => {
-                      e.preventDefault();
-                      if (assuntoTitulo.trim()) createAssunto.mutate();
-                    }}
-                    className="space-y-3 pt-2"
-                  >
-                    <div className="grid gap-3 md:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label>Título *</Label>
-                        <Input
-                          placeholder="Ex.: Direitos e Garantias Fundamentais"
-                          value={assuntoTitulo}
-                          onChange={(e) => setAssuntoTitulo(e.target.value)}
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label>Descrição</Label>
-                        <Input
-                          placeholder="Art. 5º da CF/88, remédios constitucionais..."
-                          value={assuntoDesc}
-                          onChange={(e) => setAssuntoDesc(e.target.value)}
-                        />
-                      </div>
-                    </div>
-                    <Button type="submit" disabled={createAssunto.isPending}>
-                      <Plus className="h-4 w-4" />
-                      Adicionar Assunto
-                    </Button>
-                  </form>
-                </TabsContent>
-
-                <TabsContent value="lista" className="space-y-3 pt-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="assuntos-lista-text">
-                      Lista de assuntos (cole direto do edital)
-                    </Label>
-                    <Textarea
-                      id="assuntos-lista-text"
-                      rows={4}
-                      placeholder="LÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos de gêneros variados. 2 Reconhecimento de tipos e gêneros textuais. 3 Domínio da ortografia oficial..."
-                      value={assuntosListaText}
-                      onChange={(e) => setAssuntosListaText(e.target.value)}
-                    />
-                  </div>
-
-                  {parsedAssuntosPreview.length > 0 && (
-                    <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
-                      <div className="font-semibold">
-                        {parsedAssuntosPreview.length} assunto(s) detectado(s):
-                      </div>
-                      <ul className="list-disc pl-5 text-muted-foreground space-y-0.5 max-h-40 overflow-y-auto">
-                        {parsedAssuntosPreview.map((item, idx) => (
-                          <li key={idx}>{item.titulo}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  <Button
-                    type="button"
-                    disabled={
-                      parsedAssuntosPreview.length === 0 ||
-                      importAssuntosLista.isPending
-                    }
-                    onClick={() => importAssuntosLista.mutate()}
-                  >
-                    {importAssuntosLista.isPending ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ListPlus className="h-4 w-4" />
-                    )}
-                    Importar {parsedAssuntosPreview.length} Assunto(s)
-                  </Button>
-                </TabsContent>
-              </Tabs>
-            </CardContent>
-          </Card>
-
-          <div className="space-y-4">
+        <TabsContent value="assuntos" className="space-y-3">
+          {assuntos.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+                <p className="text-sm text-muted-foreground">
+                  Nenhum assunto cadastrado nesta matéria ainda.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => setAddAssuntoModalOpen(true)}
+                >
+                  <Plus className="h-4 w-4" />
+                  Adicionar Assuntos
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+          <div className="space-y-3">
             {assuntos.map((a) => {
               const rows = buildAssuntoRows(a.id);
               return (
                 <Card key={a.id}>
-                  <CardHeader className="pb-3">
+                  <CardHeader className="px-4 py-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <CardTitle className="text-base">{a.titulo}</CardTitle>
-                        {a.descricao && a.descricao !== a.titulo && (
-                          <CardDescription className="mt-1">
-                            {a.descricao}
-                          </CardDescription>
-                        )}
+                      <div className="min-w-0">
+                        <CardTitle className="text-sm font-semibold leading-snug">
+                          {a.titulo}
+                        </CardTitle>
+                        {a.descricao &&
+                          a.descricao.trim() !== a.titulo.trim() && (
+                            <StudyMarkdown
+                              content={a.descricao}
+                              compact
+                              className="mt-1.5"
+                            />
+                          )}
                       </div>
                       <Tooltip content="Excluir assunto">
                         <Button
                           variant="ghost"
                           size="icon"
-                          className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                          className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive"
                           onClick={async () => {
                             if (
                               !window.confirm(
@@ -924,27 +914,29 @@ export function MateriaDetailPage() {
                             });
                           }}
                         >
-                          <Trash2 className="h-4 w-4" />
+                          <Trash2 className="h-3.5 w-3.5" />
                         </Button>
                       </Tooltip>
                     </div>
                   </CardHeader>
 
-                  <CardContent className="pt-0">
+                  <CardContent className="px-4 pb-3 pt-0">
                     <div className="overflow-x-auto rounded-lg border">
-                      <table className="w-full text-sm">
+                      <table className="w-full text-xs">
                         <thead>
-                          <tr className="border-b bg-muted/40 text-left text-xs text-muted-foreground">
-                            <th className="w-14 px-3 py-2 text-center font-medium">
+                          <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
+                            <th className="w-12 px-2 py-1.5 text-center font-medium">
                               Jogar
                             </th>
-                            <th className="px-3 py-2 font-medium">Atividade</th>
-                            <th className="px-3 py-2 font-medium">Nível</th>
-                            <th className="px-3 py-2 text-center font-medium">
-                              Quantidade
+                            <th className="w-14 px-2 py-1.5 text-center font-medium">
+                              Ativ.
                             </th>
-                            <th className="w-24 px-3 py-2 text-center font-medium">
-                              Gerar novo
+                            <th className="px-2 py-1.5 font-medium">Nível</th>
+                            <th className="w-14 px-2 py-1.5 text-center font-medium">
+                              Qtd
+                            </th>
+                            <th className="w-16 px-2 py-1.5 text-center font-medium">
+                              Gerar
                             </th>
                           </tr>
                         </thead>
@@ -957,7 +949,7 @@ export function MateriaDetailPage() {
                                 key={`${row.tipo}-${row.nivel}`}
                                 className="hover:bg-muted/20"
                               >
-                                <td className="px-3 py-2 text-center">
+                                <td className="px-2 py-1 text-center">
                                   <Tooltip
                                     content={
                                       row.quantidade > 0
@@ -982,18 +974,31 @@ export function MateriaDetailPage() {
                                     </Button>
                                   </Tooltip>
                                 </td>
-                                <td className="px-3 py-2 font-medium">
-                                  {row.label}
+                                <td className="px-2 py-1 text-center">
+                                  <Tooltip content={row.label}>
+                                    <span
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-muted/40"
+                                      aria-label={row.label}
+                                    >
+                                      <ActivityIcon
+                                        tipo={row.tipo}
+                                        className="h-4 w-4"
+                                      />
+                                    </span>
+                                  </Tooltip>
                                 </td>
-                                <td className="px-3 py-2">
-                                  <Badge variant="secondary">
+                                <td className="px-2 py-1">
+                                  <Badge
+                                    variant="secondary"
+                                    className="px-1.5 py-0 text-[11px] font-normal"
+                                  >
                                     {LEVEL_LABELS[row.nivel]}
                                   </Badge>
                                 </td>
-                                <td className="px-3 py-2 text-center font-mono text-xs">
+                                <td className="px-2 py-1 text-center font-mono text-xs">
                                   {row.quantidade}
                                 </td>
-                                <td className="px-3 py-2 text-center">
+                                <td className="px-2 py-1 text-center">
                                   <Tooltip
                                     content={`Gerar ${aiQuantidade} ${row.label} (${LEVEL_LABELS[row.nivel]}) com IA`}
                                   >
@@ -1031,6 +1036,7 @@ export function MateriaDetailPage() {
               );
             })}
           </div>
+          )}
         </TabsContent>
 
         {/* FLASHCARDS */}
@@ -1908,6 +1914,126 @@ export function MateriaDetailPage() {
               Salvar
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Modal Adicionar Assuntos */}
+      <Dialog open={addAssuntoModalOpen} onOpenChange={setAddAssuntoModalOpen}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Adicionar Assuntos</DialogTitle>
+            <DialogDescription>
+              Cadastre manualmente ou cole uma lista numerada de texto do
+              edital.
+            </DialogDescription>
+          </DialogHeader>
+          <Tabs defaultValue="unico">
+            <TabsList>
+              <TabsTrigger value="unico">Assunto Único</TabsTrigger>
+              <TabsTrigger value="lista">
+                <ListPlus className="mr-1.5 h-3.5 w-3.5" />
+                Importar
+              </TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="unico">
+              <form
+                onSubmit={(e: FormEvent) => {
+                  e.preventDefault();
+                  if (assuntoTitulo.trim()) createAssunto.mutate();
+                }}
+                className="space-y-3 pt-2"
+              >
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="modal-assunto-titulo">Título *</Label>
+                    <Input
+                      id="modal-assunto-titulo"
+                      placeholder="Ex.: Direitos e Garantias Fundamentais"
+                      value={assuntoTitulo}
+                      onChange={(e) => setAssuntoTitulo(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="modal-assunto-desc">Descrição</Label>
+                    <Input
+                      id="modal-assunto-desc"
+                      placeholder="Art. 5º da CF/88, remédios constitucionais..."
+                      value={assuntoDesc}
+                      onChange={(e) => setAssuntoDesc(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <DialogFooter className="pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setAddAssuntoModalOpen(false)}
+                  >
+                    Cancelar
+                  </Button>
+                  <Button type="submit" disabled={createAssunto.isPending}>
+                    <Plus className="h-4 w-4" />
+                    Adicionar Assunto
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+
+            <TabsContent value="lista" className="space-y-3 pt-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="assuntos-lista-text">
+                  Lista de assuntos (cole direto do edital)
+                </Label>
+                <Textarea
+                  id="assuntos-lista-text"
+                  rows={5}
+                  placeholder="LÍNGUA PORTUGUESA: 1 Compreensão e interpretação de textos de gêneros variados. 2 Reconhecimento de tipos e gêneros textuais. 3 Domínio da ortografia oficial..."
+                  value={assuntosListaText}
+                  onChange={(e) => setAssuntosListaText(e.target.value)}
+                />
+              </div>
+
+              {parsedAssuntosPreview.length > 0 && (
+                <div className="space-y-1 rounded-lg border bg-muted/30 p-3 text-xs">
+                  <div className="font-semibold">
+                    {parsedAssuntosPreview.length} assunto(s) detectado(s):
+                  </div>
+                  <ul className="max-h-40 list-disc space-y-0.5 overflow-y-auto pl-5 text-muted-foreground">
+                    {parsedAssuntosPreview.map((item, idx) => (
+                      <li key={idx}>{item.titulo}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <DialogFooter className="pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setAddAssuntoModalOpen(false)}
+                >
+                  Cancelar
+                </Button>
+                <Button
+                  type="button"
+                  disabled={
+                    parsedAssuntosPreview.length === 0 ||
+                    importAssuntosLista.isPending
+                  }
+                  onClick={() => importAssuntosLista.mutate()}
+                >
+                  {importAssuntosLista.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ListPlus className="h-4 w-4" />
+                  )}
+                  Importar {parsedAssuntosPreview.length} Assunto(s)
+                </Button>
+              </DialogFooter>
+            </TabsContent>
+          </Tabs>
         </DialogContent>
       </Dialog>
     </div>
