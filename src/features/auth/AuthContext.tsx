@@ -6,7 +6,12 @@ import {
   type ReactNode,
 } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import {
+  getCurrentSession,
+  isSupabaseConfigured,
+  signOutRemote,
+  subscribeToAuthChanges,
+} from "@/data/auth";
 import { performSignOut } from "./signOut";
 
 interface AuthContextValue {
@@ -30,16 +35,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let active = true;
 
-    supabase.auth.getSession().then(({ data }) => {
+    getCurrentSession().then((initialSession) => {
       if (active) {
-        setSession(data.session);
+        setSession(initialSession);
         setLoading(false);
       }
     });
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const unsubscribe = subscribeToAuthChanges((nextSession) => {
       if (active) {
         setSession(nextSession);
         setLoading(false);
@@ -48,14 +51,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
-      subscription.unsubscribe();
+      unsubscribe();
     };
   }, []);
 
   const signOut = async () => {
     await performSignOut({
       isConfigured: isSupabaseConfigured,
-      auth: supabase.auth,
+      auth: {
+        signOut: (opts) => signOutRemote(opts?.scope),
+      },
       clearLocalSession: () => setSession(null),
     });
   };

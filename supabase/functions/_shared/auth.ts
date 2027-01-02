@@ -8,14 +8,7 @@ export interface AuthenticatedUser {
   email?: string;
 }
 
-export type LLMTaskKey =
-  | "scrape_concurso"
-  | "extract_concurso_pdf"
-  | "generate_activity"
-  | "generate_questions"
-  | "evaluate_written"
-  | "extract_questions_pdf"
-  | "generate_study_content";
+export type LLMTaskKey = "evaluate_written";
 
 export async function requireAuth(
   req: Request,
@@ -61,7 +54,7 @@ export async function requireAuth(
 export async function getUserLlmPreference(
   supabase: SupabaseClient,
   userId: string,
-  taskKey: LLMTaskKey,
+  taskKey: LLMTaskKey | string,
 ): Promise<string | undefined> {
   try {
     const { data, error } = await supabase

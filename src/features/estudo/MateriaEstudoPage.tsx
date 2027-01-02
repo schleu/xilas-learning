@@ -2,21 +2,19 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { CardSkeleton } from "@/components/feedback/CardSkeleton";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { listAssuntosByMateria } from "@/data/assuntos";
+import { listFlashcards, listFlipcards, listQuestoes } from "@/data/itens";
+import { listMaterias } from "@/data/materias";
+import { queryKeys } from "@/data/queryKeys";
 import { useAuth } from "@/features/auth/AuthContext";
 import { StudyWorkspace } from "@/features/estudo/StudyWorkspace";
+import { useAssuntoProgress } from "@/features/estudo/useAssuntoProgress";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { useEnabledActivities } from "@/hooks/useUserProfile";
 import { buildAssuntoSlugMap, resolveItemBySlugOrId } from "@/lib/slug";
-import { supabase } from "@/lib/supabase";
-import {
-  ALL_ATIVIDADE_TIPOS,
-  type Assunto,
-  type Flashcard,
-  type Flipcard,
-  type Materia,
-  type Profile,
-  type Questao,
-} from "@/types/database";
 
 export function MateriaEstudoPage() {
   const { materiaSlug, assuntoSlug } = useParams<{
@@ -25,17 +23,11 @@ export function MateriaEstudoPage() {
   }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const enabledActivities = useEnabledActivities();
 
   const { data: allMaterias = [], isLoading: loadingMaterias } = useQuery({
-    queryKey: ["materias"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("materias")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Materia[];
-    },
+    queryKey: queryKeys.materias.all,
+    queryFn: listMaterias,
   });
 
   const resolvedMateria = useMemo(
@@ -49,81 +41,34 @@ export function MateriaEstudoPage() {
   const materia = resolvedMateria.item;
   const materiaId = materia?.id;
   const canonicalMateriaSlug = resolvedMateria.slug;
+  usePageTitle(materia ? `Estudar — ${materia.nome}` : null);
 
   const { data: assuntos = [], isLoading: loadingAssuntos } = useQuery({
-    queryKey: ["assuntos", materiaId],
+    queryKey: queryKeys.assuntos.byMateria(materiaId ?? ""),
     enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("assuntos")
-        .select("*")
-        .eq("materia_id", materiaId!)
-        .order("ordem", { ascending: true });
-      if (error) throw error;
-      return data as Assunto[];
-    },
+    queryFn: () => listAssuntosByMateria(materiaId!),
   });
 
   const { data: flashcards = [] } = useQuery({
-    queryKey: ["flashcards", materiaId],
+    queryKey: queryKeys.flashcards.byMateria(materiaId ?? ""),
     enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("flashcards")
-        .select("*")
-        .eq("materia_id", materiaId!)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Flashcard[];
-    },
+    queryFn: () => listFlashcards({ materiaId: materiaId! }),
   });
 
   const { data: flipcards = [] } = useQuery({
-    queryKey: ["flipcards", materiaId],
+    queryKey: queryKeys.flipcards.byMateria(materiaId ?? ""),
     enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("flipcards")
-        .select("*")
-        .eq("materia_id", materiaId!)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Flipcard[];
-    },
+    queryFn: () => listFlipcards({ materiaId: materiaId! }),
   });
 
   const { data: questoes = [] } = useQuery({
-    queryKey: ["questoes", materiaId],
+    queryKey: queryKeys.questoes.byMateria(materiaId ?? ""),
     enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("questoes")
-        .select("*")
-        .eq("materia_id", materiaId!)
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Questao[];
-    },
+    queryFn: () => listQuestoes({ materiaId: materiaId! }),
   });
 
-  const { data: profile } = useQuery({
-    queryKey: ["profile", user?.id],
-    enabled: Boolean(user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user!.id)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
-
-  const enabledActivities =
-    profile?.enabled_activities && profile.enabled_activities.length > 0
-      ? profile.enabled_activities
-      : ALL_ATIVIDADE_TIPOS;
+  const assuntoIds = useMemo(() => assuntos.map((a) => a.id), [assuntos]);
+  const progressHook = useAssuntoProgress(user?.id, assuntoIds);
 
   const assuntoSlugMap = useMemo(
     () => buildAssuntoSlugMap(assuntos),
@@ -146,22 +91,18 @@ export function MateriaEstudoPage() {
 
   useEffect(() => {
     if (loadingMaterias || loadingAssuntos || !canonicalMateriaSlug) return;
-
     if (selectedAssunto) {
       const targetAssuntoSlug = assuntoSlugMap.get(selectedAssunto.id);
       if (
         targetAssuntoSlug &&
-        (materiaSlug !== canonicalMateriaSlug ||
-          assuntoSlug !== targetAssuntoSlug)
+        (materiaSlug !== canonicalMateriaSlug || assuntoSlug !== targetAssuntoSlug)
       ) {
-        navigate(
-          `/estudo/${canonicalMateriaSlug}/estudar/${targetAssuntoSlug}`,
-          { replace: true },
-        );
+        navigate(`/estudo/${canonicalMateriaSlug}/estudar/${targetAssuntoSlug}`, {
+          replace: true,
+        });
       }
       return;
     }
-
     if (
       assuntos.length === 0 &&
       (materiaSlug !== canonicalMateriaSlug || Boolean(assuntoSlug))
@@ -180,26 +121,20 @@ export function MateriaEstudoPage() {
     navigate,
   ]);
 
-  const handleSelectAssunto = (assuntoId: string) => {
-    const nextSlug = assuntoSlugMap.get(assuntoId) ?? assuntoId;
-    navigate(
-      `/estudo/${canonicalMateriaSlug ?? materiaSlug}/estudar/${nextSlug}`,
-    );
-  };
-
-  if (loadingMaterias) {
+  if (loadingMaterias || (Boolean(materiaId) && loadingAssuntos)) {
     return (
-      <div className="space-y-4">
-        <div className="h-14 animate-pulse rounded-xl bg-muted/40" />
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="h-96 animate-pulse rounded-xl bg-muted/40 lg:col-span-8" />
-          <div className="h-96 animate-pulse rounded-xl bg-muted/40 lg:col-span-4" />
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <CardSkeleton lines={6} />
+        </div>
+        <div className="lg:col-span-4">
+          <CardSkeleton lines={6} />
         </div>
       </div>
     );
   }
 
-  if (!materia || !materiaId) {
+  if (!materia) {
     return (
       <Card className="border-dashed">
         <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -213,23 +148,16 @@ export function MateriaEstudoPage() {
     );
   }
 
-  const backHref = `/estudo/${canonicalMateriaSlug ?? materiaId}`;
-
   return (
     <StudyWorkspace
-      backTo={backHref}
-      backLabel="Voltar para a Matéria"
+      backTo={`/estudo/${canonicalMateriaSlug ?? materia.id}`}
+      backLabel={`Voltar para ${materia.nome}`}
       title={materia.nome}
       titleLeading={
         <span
           className="h-3.5 w-3.5 shrink-0 rounded-full"
           style={{ backgroundColor: materia.cor }}
         />
-      }
-      headerActions={
-        <Button variant="outline" size="sm" asChild>
-          <Link to={backHref}>Ver Matéria</Link>
-        </Button>
       }
       materias={[materia]}
       assuntos={assuntos}
@@ -238,13 +166,20 @@ export function MateriaEstudoPage() {
       questoes={questoes}
       enabledActivities={enabledActivities}
       selectedAssunto={selectedAssunto}
-      onSelectAssunto={handleSelectAssunto}
-      getMateriaHref={() => backHref}
-      emptyStateExtraActions={
-        <Button variant="outline" asChild>
-          <Link to={backHref}>Voltar para a Matéria</Link>
-        </Button>
+      onSelectAssunto={(assuntoId) => {
+        const nextSlug = assuntoSlugMap.get(assuntoId) ?? assuntoId;
+        navigate(`/estudo/${canonicalMateriaSlug ?? materia.id}/estudar/${nextSlug}`);
+      }}
+      getMateriaHref={(mid) =>
+        mid === materia.id ? `/estudo/${canonicalMateriaSlug ?? mid}` : `/estudo/${mid}`
       }
+      estudadoByAssuntoId={progressHook.estudadoByAssuntoId}
+      progressByAssuntoId={progressHook.progressByAssuntoId}
+      pendingAssuntoProgressId={progressHook.pendingAssuntoId}
+      onToggleAssuntoEstudado={
+        user ? progressHook.toggleAssuntoEstudado : undefined
+      }
+      onTransitionAssunto={user ? progressHook.transitionAssunto : undefined}
     />
   );
 }

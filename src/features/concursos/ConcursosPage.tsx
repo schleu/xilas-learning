@@ -11,49 +11,49 @@ import {
   ExternalLink,
   Eye,
   Loader2,
+  Users,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tooltip } from "@/components/ui/tooltip";
+import { CardSkeleton } from "@/components/feedback/CardSkeleton";
+import { listConcursos } from "@/data/concursos";
+import { queryKeys } from "@/data/queryKeys";
 import {
   listUserConcursos,
   upsertUserConcursoInscricao,
 } from "@/data/userConcursos";
 import { useAuth } from "@/features/auth/AuthContext";
+import { ConcursoStatusBadge } from "@/features/concursos/ConcursoStatusBadge";
 import {
   formatConcursoCurrency as formatCurrency,
   formatConcursoDate as formatDate,
+  formatConcursoVagas,
+  isConcursoArquivado,
 } from "@/features/concursos/concursoFormat";
 import { sortConcursosByUpcoming } from "@/features/concursos/concursoSort";
 import { buildConcursoSlugMap } from "@/lib/slug";
-import { supabase } from "@/lib/supabase";
+import { isSafeHttpUrl } from "@/lib/url";
 import { cn } from "@/lib/utils";
-import type { Concurso } from "@/types/database";
 
 export function ConcursosPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const pendingInscricaoRef = useRef<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<"ativos" | "arquivados">("ativos");
   const [pendingInscricaoIds, setPendingInscricaoIds] = useState<Set<string>>(
     () => new Set(),
   );
 
   const { data: concursos = [], isLoading } = useQuery({
-    queryKey: ["concursos"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("concursos")
-        .select("*")
-        .order("data_prova", { ascending: true, nullsFirst: false });
-      if (error) throw error;
-      return data as Concurso[];
-    },
+    queryKey: queryKeys.concursos.all,
+    queryFn: listConcursos,
   });
 
   const { data: userConcursos = [] } = useQuery({
-    queryKey: ["user-concursos", user?.id],
+    queryKey: queryKeys.userConcursos(user?.id),
     enabled: Boolean(user?.id),
     queryFn: () => listUserConcursos(user!.id),
   });
@@ -64,9 +64,20 @@ export function ConcursosPage() {
     [userConcursos],
   );
 
-  const sortedConcursos = useMemo(
-    () => sortConcursosByUpcoming(concursos),
+  const activeConcursos = useMemo(
+    () => concursos.filter((c) => !isConcursoArquivado(c)),
     [concursos],
+  );
+  const archivedConcursos = useMemo(
+    () => concursos.filter((c) => isConcursoArquivado(c)),
+    [concursos],
+  );
+  const displayedConcursos = useMemo(
+    () =>
+      sortConcursosByUpcoming(
+        viewMode === "arquivados" ? archivedConcursos : activeConcursos,
+      ),
+    [viewMode, archivedConcursos, activeConcursos],
   );
 
   const concursoSlugMap = useMemo(
@@ -118,36 +129,68 @@ export function ConcursosPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Concursos</h1>
-        <p className="text-sm text-muted-foreground">
-          Explore os concursos disponíveis no catálogo geral, acompanhe suas
-          inscrições e acesse o material de estudo.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Concursos</h1>
+          <p className="text-sm text-muted-foreground">
+            Explore os concursos disponíveis no catálogo geral, acompanhe suas
+            inscrições e acesse o material de estudo.
+          </p>
+        </div>
+        {archivedConcursos.length > 0 && (
+          <div className="inline-flex rounded-lg border bg-muted/40 p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("ativos")}
+              className={cn(
+                "cursor-pointer rounded-md px-3 py-1 font-medium transition-colors",
+                viewMode === "ativos"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Ativos ({activeConcursos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("arquivados")}
+              className={cn(
+                "cursor-pointer rounded-md px-3 py-1 font-medium transition-colors",
+                viewMode === "arquivados"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              Arquivados ({archivedConcursos.length})
+            </button>
+          </div>
+        )}
       </div>
 
       {isLoading ? (
         <div className="grid gap-4 md:grid-cols-2">
-          {[1, 2].map((i) => (
-            <Card key={i} className="h-36 animate-pulse bg-muted/40" />
-          ))}
+          <CardSkeleton lines={3} />
+          <CardSkeleton lines={3} />
         </div>
-      ) : concursos.length === 0 ? (
+      ) : displayedConcursos.length === 0 ? (
         <Card className="border-dashed">
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">
             <BookOpen className="mb-3 h-10 w-10 text-primary/70" />
             <h2 className="text-lg font-semibold">
-              Nenhum concurso disponível
+              {viewMode === "arquivados"
+                ? "Nenhum concurso arquivado"
+                : "Nenhum concurso disponível"}
             </h2>
             <p className="mt-1 max-w-md text-sm text-muted-foreground">
-              Os concursos publicados no catálogo geral aparecerão aqui
-              automaticamente.
+              {viewMode === "arquivados"
+                ? "Os concursos arquivados com provas anteriores aparecerão aqui."
+                : "Os concursos publicados no catálogo geral aparecerão aqui automaticamente."}
             </p>
           </CardContent>
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {sortedConcursos.map((c) => {
+          {displayedConcursos.map((c) => {
             const slug = concursoSlugMap.get(c.id) ?? c.id;
             const inscricaoFeita = Boolean(inscricaoByConcursoId.get(c.id));
             const isUpdatingInscricao = pendingInscricaoIds.has(c.id);
@@ -156,6 +199,7 @@ export function ConcursosPage() {
               c.data_inscricao_fim ?? c.data_inscricao_inicio,
             );
             const valorLabel = formatCurrency(c.valor);
+            const vagasLabel = formatConcursoVagas(c);
 
             return (
               <Card
@@ -167,17 +211,20 @@ export function ConcursosPage() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
-                    <h2
-                      className="line-clamp-2 text-base font-semibold leading-snug"
-                      title={c.titulo}
-                    >
-                      <Link
-                        to={`/concursos/${slug}`}
-                        className="hover:text-primary hover:underline"
+                    <div className="flex flex-wrap items-start gap-2">
+                      <h2
+                        className="line-clamp-2 text-base font-semibold leading-snug"
+                        title={c.titulo}
                       >
-                        {c.titulo}
-                      </Link>
-                    </h2>
+                        <Link
+                          to={`/concursos/${slug}`}
+                          className="hover:text-primary hover:underline"
+                        >
+                          {c.titulo}
+                        </Link>
+                      </h2>
+                      <ConcursoStatusBadge status={c.status} className="mt-0.5" />
+                    </div>
                     {c.banca_examinadora && (
                       <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                         <Building2 className="h-3.5 w-3.5 shrink-0" />
@@ -251,9 +298,13 @@ export function ConcursosPage() {
                     </Tooltip>
 
                     <Tooltip
-                      content={c.edital_url ? "Abrir edital" : "Edital: -"}
+                      content={
+                        c.edital_url && isSafeHttpUrl(c.edital_url)
+                          ? "Abrir edital"
+                          : "Edital: -"
+                      }
                     >
-                      {c.edital_url ? (
+                      {c.edital_url && isSafeHttpUrl(c.edital_url) ? (
                         <a
                           href={c.edital_url}
                           target="_blank"
@@ -282,6 +333,17 @@ export function ConcursosPage() {
                         </span>
                       </span>
                     </Tooltip>
+
+                    {vagasLabel !== "-" && (
+                      <Tooltip content={`Vagas: ${vagasLabel}`}>
+                        <span className="inline-flex items-center gap-1 text-muted-foreground">
+                          <Users className="h-3.5 w-3.5 shrink-0 text-sky-600" />
+                          <span className="font-medium text-foreground">
+                            {vagasLabel}
+                          </span>
+                        </span>
+                      </Tooltip>
+                    )}
                   </div>
 
                   <Tooltip

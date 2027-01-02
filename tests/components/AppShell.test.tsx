@@ -18,8 +18,29 @@ vi.mock("@/features/auth/AuthContext", () => ({
   }),
 }));
 
-vi.mock("@/lib/supabase", () => ({
+vi.mock("@/data/auth", () => ({
   isSupabaseConfigured: false,
+}));
+
+vi.mock("@/hooks/usePageTitle", () => ({
+  RouteTitle: () => null,
+  usePageTitle: () => {},
+}));
+
+vi.mock("@/components/layout/PendingSessionsSync", () => ({
+  PendingSessionsSync: () => null,
+}));
+
+vi.mock("@/hooks/useUserProfile", () => ({
+  useUserProfile: () => ({ data: undefined }),
+  useEnabledActivities: () => [
+    "flashcard",
+    "flipcard",
+    "quiz",
+    "quiz_escrito",
+    "simulado",
+  ],
+  useFocusModeAuto: () => true,
 }));
 
 function renderAppShell() {

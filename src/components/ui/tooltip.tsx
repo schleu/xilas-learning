@@ -5,6 +5,7 @@ interface TooltipProps {
   content: string;
   side?: "top" | "right" | "bottom" | "left";
   disabled?: boolean;
+  wrap?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -13,6 +14,7 @@ export function Tooltip({
   content,
   side = "top",
   disabled = false,
+  wrap = false,
   children,
   className,
 }: TooltipProps) {
@@ -33,7 +35,8 @@ export function Tooltip({
       <span
         role="tooltip"
         className={cn(
-          "pointer-events-none absolute z-50 whitespace-nowrap rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background shadow-md opacity-0 transition-opacity duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100",
+          "pointer-events-none absolute z-50 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background shadow-md opacity-0 transition-opacity duration-150 group-hover/tooltip:opacity-100 group-focus-within/tooltip:opacity-100",
+          wrap ? "w-max max-w-xs whitespace-normal text-left" : "whitespace-nowrap",
           positionClasses,
         )}
       >

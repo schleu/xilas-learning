@@ -15,7 +15,15 @@ export type AtividadeTipo =
 
 export type PontuacaoModo = "com_tempo" | "sem_tempo";
 
-export type QuestaoTipo = "multipla_escolha" | "escrita";
+export type ConcursoStatus =
+  | "rumor"
+  | "previsto"
+  | "edital_publicado"
+  | "inscricoes_abertas"
+  | "em_andamento"
+  | "arquivado";
+
+export type QuestaoTipo = "multipla_escolha" | "certo_errado" | "escrita";
 
 export type SessaoEncerramentoMotivo =
   | "concluido"
@@ -34,14 +42,23 @@ export type LLMProviderId =
   | "primary"
   | "fallback";
 
-export type LLMTaskKey =
-  | "scrape_concurso"
-  | "extract_concurso_pdf"
-  | "generate_activity"
-  | "generate_questions"
-  | "evaluate_written"
-  | "extract_questions_pdf"
-  | "generate_study_content";
+export type {
+  AssuntoProgresso,
+  AssuntoStatus,
+  CadernoErroItem,
+  DashboardPlanoItem,
+  DashboardTodayData,
+  ItemReview,
+  ItemTipo,
+  PlanoEstudo,
+  PlanoItem,
+  PlanoItemTipo,
+  SessaoOrigem,
+  UserAssuntoProgress,
+} from "./studyProgress";
+import type { ItemTipo, SessaoOrigem } from "./studyProgress";
+
+export type LLMTaskKey = "evaluate_written";
 
 export type StudyReferenceTipo =
   | "lei"
@@ -59,6 +76,15 @@ export interface StudyReference {
   observacao?: string;
 }
 
+export interface StudyVideo {
+  titulo: string;
+  canal: string;
+  duracao: string;
+  url: string;
+  youtube_id?: string;
+  observacao?: string;
+}
+
 export type LLMPreferences = Partial<Record<LLMTaskKey, LLMProviderId>>;
 
 export const ALL_ATIVIDADE_TIPOS: AtividadeTipo[] = [
@@ -69,13 +95,7 @@ export const ALL_ATIVIDADE_TIPOS: AtividadeTipo[] = [
   "simulado",
 ];
 
-export interface QuizAlternativas {
-  a: string;
-  b: string;
-  c: string;
-  d: string;
-  e: string;
-}
+export type QuizAlternativas = Partial<Record<QuizOpcao, string | null>>;
 
 export interface Profile {
   id: string;
@@ -85,6 +105,8 @@ export interface Profile {
   show_in_global_ranking: boolean;
   enabled_activities?: AtividadeTipo[];
   llm_preferences?: LLMPreferences;
+  meta_minutos_semana?: number;
+  focus_mode_auto?: boolean;
   total_points: number;
   created_at: string;
   updated_at: string;
@@ -94,6 +116,11 @@ export interface Concurso {
   id: string;
   titulo: string;
   descricao: string;
+  status?: ConcursoStatus;
+  area?: string | null;
+  vagas_imediatas?: number | null;
+  vagas_cr?: number | null;
+  vagas_resumo?: string | null;
   valor: number | null;
   data_prova: string | null;
   horario_prova: string | null;
@@ -161,6 +188,7 @@ export interface Assunto {
   resumo?: string | null;
   conteudo_completo?: string | null;
   referencias?: StudyReference[] | null;
+  videos?: StudyVideo[] | null;
   ordem: number;
   created_at: string;
   updated_at: string;
@@ -187,10 +215,29 @@ export interface Flipcard {
   updated_at: string;
 }
 
+export interface Prova {
+  id: string;
+  concurso_id: string;
+  titulo: string;
+  ano: number | null;
+  orgao: string | null;
+  cargo: string | null;
+  banca_examinadora: string | null;
+  tipo_caderno: string | null;
+  prova_url: string | null;
+  gabarito_url: string | null;
+  source_url: string;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Questao {
   id: string;
   materia_id: string;
   assunto_id: string | null;
+  prova_id?: string | null;
+  numero_questao?: number | null;
   tipo: QuestaoTipo;
   nivel: AtividadeNivel;
   enunciado: string;
@@ -206,6 +253,8 @@ export interface ActivitySession {
   id: string;
   user_id: string;
   materia_id: string;
+  assunto_id?: string | null;
+  origem?: SessaoOrigem;
   tipo: AtividadeTipo;
   nivel: AtividadeNivel;
   pontuacao_modo: PontuacaoModo;
@@ -225,6 +274,8 @@ export interface ActivityAnswer {
   session_id: string;
   user_id: string;
   item_ref_id: string;
+  assunto_id?: string | null;
+  item_tipo?: ItemTipo | null;
   ordem: number;
   resposta_usuario: string | null;
   acertou: boolean;

@@ -1,100 +1,104 @@
 import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import {
-  BookOpen,
-  Calendar,
-  FileSpreadsheet,
-  Gamepad2,
-  Trophy,
-} from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookOpen, Flame, Gamepad2, Target, Trophy } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Badge } from "@/components/ui/badge";
+import { CardSkeleton } from "@/components/feedback/CardSkeleton";
+import { QueryState } from "@/components/feedback/QueryState";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { listUserConcursos } from "@/data/userConcursos";
+import { Card, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { listConcursos } from "@/data/concursos";
+import { getDashboardToday } from "@/data/dashboard";
+import { togglePlanoItemConcluido } from "@/data/plano";
+import { queryKeys } from "@/data/queryKeys";
+import { getLastAbandonedSession } from "@/data/sessions";
 import { useAuth } from "@/features/auth/AuthContext";
-import { sortConcursosByUpcoming } from "@/features/concursos/concursoSort";
+import { DashboardCountdownCard } from "@/features/dashboard/DashboardCountdownCard";
+import {
+  DashboardTodayCards,
+  type LastAssuntoEntry,
+} from "@/features/dashboard/DashboardTodayCards";
 import { buildConcursoSlugMap } from "@/lib/slug";
-import { supabase } from "@/lib/supabase";
-import type { Concurso } from "@/types/database";
+
+function readLastAssunto(): LastAssuntoEntry | null {
+  try {
+    const raw = localStorage.getItem("xilas_last_assunto");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastAssuntoEntry>;
+    if (typeof parsed.path === "string" && typeof parsed.titulo === "string") {
+      return {
+        path: parsed.path,
+        titulo: parsed.titulo,
+        at: typeof parsed.at === "string" ? parsed.at : "",
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export function DashboardPage() {
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+
+  const dashQuery = useQuery({
+    queryKey: queryKeys.dashboard.today(user?.id),
+    enabled: Boolean(user?.id),
+    queryFn: getDashboardToday,
+  });
 
   const { data: concursos = [] } = useQuery({
-    queryKey: ["concursos"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("concursos")
-        .select("*")
-        .order("data_prova", { ascending: true, nullsFirst: false });
-      if (error) throw error;
-      return data as Concurso[];
-    },
+    queryKey: queryKeys.concursos.all,
+    queryFn: listConcursos,
   });
 
-  const { data: userConcursos = [] } = useQuery({
-    queryKey: ["user-concursos", user?.id],
+  const { data: abandonedSession = null } = useQuery({
+    queryKey: queryKeys.sessions.history({ lastAbandoned: user?.id }),
     enabled: Boolean(user?.id),
-    queryFn: () => listUserConcursos(user!.id),
+    queryFn: () => getLastAbandonedSession(user!.id),
+    meta: { silent: true },
   });
 
-  const inscricaoByConcursoId = useMemo(
-    () =>
-      new Map(userConcursos.map((uc) => [uc.concurso_id, uc.inscricao_feita])),
-    [userConcursos],
-  );
+  const togglePlanItem = useMutation({
+    mutationFn: ({ id, done }: { id: string; done: boolean }) =>
+      togglePlanoItemConcluido(id, done),
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboard.today(user?.id),
+      }),
+  });
 
   const concursoSlugMap = useMemo(
     () => buildConcursoSlugMap(concursos),
     [concursos],
   );
-  const upcomingConcursos = useMemo(
-    () => sortConcursosByUpcoming(concursos).slice(0, 4),
-    [concursos],
-  );
+  const lastAssunto = useMemo(() => readLastAssunto(), []);
 
-  const { data: materiasCount = 0 } = useQuery({
-    queryKey: ["materias-count"],
-    queryFn: async () => {
-      const { count, error } = await supabase
-        .from("materias")
-        .select("*", { count: "exact", head: true });
-      if (error) throw error;
-      return count ?? 0;
-    },
-  });
-
-  const { data: perf } = useQuery({
-    queryKey: ["personal-performance"],
-    queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_personal_performance", {
-        p_materia_id: null,
-      });
-      if (error) throw error;
-      return data as {
-        summary: {
-          total_points: number;
-          total_sessions: number;
-          accuracy_rate: number;
-        };
-      };
-    },
-  });
+  const data = dashQuery.data;
+  const proximo = data?.proximo_concurso ?? null;
+  const proximoSlug = proximo
+    ? (concursoSlugMap.get(proximo.id) ?? proximo.id)
+    : null;
+  const metaPct =
+    data && data.meta_semana.meta_minutos > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (data.meta_semana.minutos_estudados /
+              data.meta_semana.meta_minutos) *
+              100,
+          ),
+        )
+      : 0;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Hoje</h1>
           <p className="text-sm text-muted-foreground">
-            Seu centro de comando para aprovação em concursos públicos.
+            Seu plano diário, revisões pendentes e progresso rumo à aprovação.
           </p>
         </div>
         <div className="flex gap-2">
@@ -113,94 +117,91 @@ export function DashboardPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Trophy className="h-4 w-4 text-primary" />
-              Pontuação Total
-            </CardDescription>
-            <CardTitle className="text-2xl">
-              {perf?.summary?.total_points ?? 0} pts
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Gamepad2 className="h-4 w-4 text-emerald-600" />
-              Taxa de Acertos
-            </CardDescription>
-            <CardTitle className="text-2xl">
-              {perf?.summary?.accuracy_rate ?? 0}%
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <BookOpen className="h-4 w-4 text-amber-500" />
-              Matérias Disponíveis
-            </CardDescription>
-            <CardTitle className="text-2xl">{materiasCount}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <FileSpreadsheet className="h-4 w-4 text-violet-500" />
-              Concursos Disponíveis
-            </CardDescription>
-            <CardTitle className="text-2xl">{concursos.length}</CardTitle>
-          </CardHeader>
-        </Card>
-      </div>
-
-      <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <div>
-            <CardTitle className="text-base">Próximos Concursos</CardTitle>
-            <CardDescription>
-              Acompanhe datas de prova e seu status pessoal de inscrição.
-            </CardDescription>
+      <QueryState
+        isLoading={dashQuery.isLoading}
+        isError={dashQuery.isError}
+        error={dashQuery.error}
+        onRetry={() => void dashQuery.refetch()}
+        skeleton={
+          <div className="grid gap-4 md:grid-cols-2">
+            <CardSkeleton lines={3} />
+            <CardSkeleton lines={3} />
+            <CardSkeleton lines={2} />
+            <CardSkeleton lines={2} />
           </div>
-          <Button variant="ghost" size="sm" asChild>
-            <Link to="/concursos">Ver todos</Link>
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {concursos.length === 0 ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              Nenhum concurso disponível no catálogo ainda.
-            </p>
-          ) : (
-            <div className="space-y-2.5">
-              {upcomingConcursos.map((c) => {
-                const inscricaoFeita = Boolean(inscricaoByConcursoId.get(c.id));
-                return (
-                  <Link
-                    key={c.id}
-                    to={`/concursos/${concursoSlugMap.get(c.id) ?? c.id}`}
-                    className="flex items-center justify-between rounded-lg border p-3 transition-colors hover:bg-accent"
-                  >
-                    <div>
-                      <div className="text-sm font-medium">{c.titulo}</div>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <Calendar className="h-3.5 w-3.5" />
-                        Prova: {c.data_prova ?? "A definir"}
-                        {c.banca_examinadora && ` • ${c.banca_examinadora}`}
-                      </div>
-                    </div>
-                    <Badge variant={inscricaoFeita ? "default" : "secondary"}>
-                      {inscricaoFeita ? "Inscrito" : "Pendente"}
-                    </Badge>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        }
+      >
+        <DashboardCountdownCard
+          proximo={proximo}
+          concursoSlugMap={concursoSlugMap}
+        />
+
+        <DashboardTodayCards
+          data={data}
+          proximoSlug={proximoSlug}
+          lastAssunto={lastAssunto}
+          abandonedSession={abandonedSession}
+          onTogglePlanItem={(id, done) => togglePlanItem.mutate({ id, done })}
+        />
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center gap-1.5">
+                <Flame className="h-4 w-4 text-amber-500" />
+                Sequência (Streak)
+              </CardDescription>
+              <CardTitle className="flex items-baseline gap-2 text-2xl">
+                {data?.streak.atual ?? 0}{" "}
+                <span className="text-sm font-normal text-muted-foreground">
+                  {data?.streak.atual === 1 ? "dia" : "dias"} • recorde:{" "}
+                  {data?.streak.recorde ?? 0}
+                </span>
+              </CardTitle>
+            </CardHeader>
+          </Card>
+
+          <Card>
+            <CardHeader className="pb-2">
+              <CardDescription className="flex items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1.5">
+                  <Target className="h-4 w-4 text-emerald-600" />
+                  Meta Semanal
+                </span>
+                <span>
+                  {data?.meta_semana.minutos_estudados ?? 0} /{" "}
+                  {data?.meta_semana.meta_minutos ?? 300} min
+                </span>
+              </CardDescription>
+              <Progress value={metaPct} className="mt-2" />
+            </CardHeader>
+          </Card>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3">
+            <span className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Trophy className="h-4 w-4 text-primary" />
+              Pontos
+            </span>
+            <span className="font-bold tabular-nums">
+              {data?.kpis.total_points ?? 0}
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3">
+            <span className="text-xs text-muted-foreground">Precisão</span>
+            <span className="font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {data?.kpis.accuracy_rate ?? 0}%
+            </span>
+          </div>
+          <div className="flex items-center justify-between rounded-xl border bg-card px-4 py-3">
+            <span className="text-xs text-muted-foreground">Sessões</span>
+            <span className="font-bold tabular-nums">
+              {data?.kpis.total_sessions ?? 0}
+            </span>
+          </div>
+        </div>
+      </QueryState>
     </div>
   );
 }

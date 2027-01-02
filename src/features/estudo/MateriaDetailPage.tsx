@@ -1,247 +1,76 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
   BookOpen,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Play,
 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ActivityIcon } from "@/components/ui/activity-icons";
+import { CardSkeleton } from "@/components/feedback/CardSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { StudyMarkdown } from "@/components/ui/study-markdown";
-import { Tooltip } from "@/components/ui/tooltip";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LEVEL_LABELS } from "@/features/atividades/shared/scoring";
-import { useAuth } from "@/features/auth/AuthContext";
-import { buildAssuntoSlugMap, resolveItemBySlugOrId } from "@/lib/slug";
-import { supabase } from "@/lib/supabase";
-import {
-  ALL_ATIVIDADE_TIPOS,
-  type Assunto,
-  type AtividadeNivel,
-  type Flashcard,
-  type Flipcard,
-  type Materia,
-  type Profile,
-  type Questao,
-} from "@/types/database";
-
-const NIVEIS: AtividadeNivel[] = [
-  "iniciante",
-  "intermediario",
-  "avancado",
-  "especialista",
-];
-
-type AssuntoAtividadeTipo = "flashcard" | "flipcard" | "quiz" | "quiz_escrito";
-
-const ASSUNTO_ATIVIDADES: Array<{
-  tipo: AssuntoAtividadeTipo;
-  label: string;
-  routeSlug: string;
-}> = [
-  { tipo: "flashcard", label: "Flashcard", routeSlug: "flashcards" },
-  { tipo: "flipcard", label: "Flipcard", routeSlug: "flipcards" },
-  { tipo: "quiz", label: "Quiz", routeSlug: "quiz" },
-  { tipo: "quiz_escrito", label: "Quiz Escrito", routeSlug: "quiz-escrito" },
-];
+import { buildAssuntoActivityRows } from "@/features/estudo/assuntoActivities";
+import { AssuntoActivitiesTable } from "@/features/estudo/components/AssuntoActivitiesTable";
+import { useMateriaDetailData } from "@/features/estudo/useMateriaDetailData";
+import { ASSUNTO_STATUS_META } from "@/features/progresso/assuntoProgress";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { buildAssuntoSlugMap } from "@/lib/slug";
+import { cn } from "@/lib/utils";
 
 export function MateriaDetailPage() {
   const { materiaSlug } = useParams<{ materiaSlug?: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
   const [expandedAssuntos, setExpandedAssuntos] = useState<
     Record<string, boolean>
   >({});
 
-  const toggleAssuntoActivities = (assuntoId: string) => {
-    setExpandedAssuntos((prev) => ({ ...prev, [assuntoId]: !prev[assuntoId] }));
-  };
+  const {
+    loadingMaterias,
+    resolvedMateria,
+    materia,
+    assuntos,
+    flashcards,
+    flipcards,
+    questoes,
+    enabledActivities,
+    countsMap,
+    progressHook,
+  } = useMateriaDetailData(materiaSlug);
 
-  const { data: allMaterias = [], isLoading: loadingMaterias } = useQuery({
-    queryKey: ["materias"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("materias")
-        .select("*")
-        .order("nome", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as Materia[];
-    },
-  });
-
-  const resolvedMateria = useMemo(
-    () =>
-      resolveItemBySlugOrId(allMaterias, materiaSlug, (m) => m.nome, {
-        fallbackPrefix: "materia",
-      }),
-    [allMaterias, materiaSlug],
-  );
-
-  const materia = resolvedMateria.item;
-  const materiaId = materia?.id;
-  const canonicalSlug = resolvedMateria.slug;
+  usePageTitle(materia?.nome ?? null);
 
   useEffect(() => {
-    if (resolvedMateria.matchedById && canonicalSlug) {
-      navigate(`/estudo/${canonicalSlug}`, { replace: true });
+    if (resolvedMateria.matchedById && resolvedMateria.slug) {
+      navigate(`/estudo/${resolvedMateria.slug}`, { replace: true });
     }
-  }, [resolvedMateria.matchedById, canonicalSlug, navigate]);
-
-  const { data: assuntos = [] } = useQuery({
-    queryKey: ["assuntos", materiaId],
-    enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("assuntos")
-        .select("*")
-        .eq("materia_id", materiaId!)
-        .order("ordem", { ascending: true });
-      if (error) throw error;
-      return (data ?? []) as Assunto[];
-    },
-  });
-
-  const { data: flashcards = [] } = useQuery({
-    queryKey: ["flashcards", materiaId],
-    enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("flashcards")
-        .select("id, materia_id, assunto_id, nivel, topicos")
-        .eq("materia_id", materiaId!);
-      if (error) throw error;
-      return (data ?? []) as Pick<
-        Flashcard,
-        "id" | "materia_id" | "assunto_id" | "nivel" | "topicos"
-      >[];
-    },
-  });
-
-  const { data: flipcards = [] } = useQuery({
-    queryKey: ["flipcards", materiaId],
-    enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("flipcards")
-        .select("id, materia_id, assunto_id, nivel, pergunta")
-        .eq("materia_id", materiaId!);
-      if (error) throw error;
-      return (data ?? []) as Pick<
-        Flipcard,
-        "id" | "materia_id" | "assunto_id" | "nivel" | "pergunta"
-      >[];
-    },
-  });
-
-  const { data: questoes = [] } = useQuery({
-    queryKey: ["questoes", materiaId],
-    enabled: Boolean(materiaId),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("questoes")
-        .select("id, materia_id, assunto_id, tipo, nivel, enunciado")
-        .eq("materia_id", materiaId!);
-      if (error) throw error;
-      return (data ?? []) as Pick<
-        Questao,
-        "id" | "materia_id" | "assunto_id" | "tipo" | "nivel" | "enunciado"
-      >[];
-    },
-  });
-
-  const { data: profile } = useQuery({
-    queryKey: ["profile", user?.id],
-    enabled: Boolean(user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user!.id)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
-
-  const enabledActivities =
-    profile?.enabled_activities && profile.enabled_activities.length > 0
-      ? profile.enabled_activities
-      : ALL_ATIVIDADE_TIPOS;
-
-  const visibleAssuntoAtividades = useMemo(
-    () =>
-      ASSUNTO_ATIVIDADES.filter((a) => enabledActivities.includes(a.tipo)),
-    [enabledActivities],
-  );
+  }, [resolvedMateria.matchedById, resolvedMateria.slug, navigate]);
 
   const assuntoSlugMap = useMemo(
     () => buildAssuntoSlugMap(assuntos),
     [assuntos],
   );
-
-  const itemCountsMap = useMemo(() => {
-    const map = new Map<string, number>();
-    const inc = (
-      assuntoId: string | null,
-      tipo: AssuntoAtividadeTipo,
-      nivel: AtividadeNivel,
-    ) => {
-      if (!assuntoId) return;
-      const key = `${assuntoId}:${tipo}:${nivel}`;
-      map.set(key, (map.get(key) ?? 0) + 1);
-    };
-    for (const fc of flashcards) inc(fc.assunto_id, "flashcard", fc.nivel);
-    for (const fl of flipcards) inc(fl.assunto_id, "flipcard", fl.nivel);
-    for (const q of questoes) {
-      inc(
-        q.assunto_id,
-        q.tipo === "multipla_escolha" ? "quiz" : "quiz_escrito",
-        q.nivel,
-      );
-    }
-    return map;
-  }, [flashcards, flipcards, questoes]);
-
-  const buildAssuntoRows = (assuntoId: string) => {
-    const rows: Array<{
-      tipo: AssuntoAtividadeTipo;
-      label: string;
-      routeSlug: string;
-      nivel: AtividadeNivel;
-      quantidade: number;
-    }> = [];
-
-    for (const act of visibleAssuntoAtividades) {
-      for (const nivel of NIVEIS) {
-        const qty = itemCountsMap.get(`${assuntoId}:${act.tipo}:${nivel}`) ?? 0;
-        if (qty > 0) {
-          rows.push({
-            tipo: act.tipo,
-            label: act.label,
-            routeSlug: act.routeSlug,
-            nivel,
-            quantidade: qty,
-          });
-        }
-      }
-    }
-    return rows;
-  };
+  const assuntoTitleMap = useMemo(
+    () => new Map(assuntos.map((a) => [a.id, a.titulo])),
+    [assuntos],
+  );
 
   if (loadingMaterias) {
     return (
       <div className="space-y-4">
-        <div className="h-14 animate-pulse rounded-xl bg-muted/40" />
-        <div className="h-48 animate-pulse rounded-xl bg-muted/40" />
+        <CardSkeleton lines={2} />
+        <CardSkeleton lines={4} />
       </div>
     );
   }
 
-  if (!materia || !materiaId) {
+  if (!materia) {
     return (
       <Card className="border-dashed">
         <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -255,254 +84,242 @@ export function MateriaDetailPage() {
     );
   }
 
-  const slugOrId = canonicalSlug ?? materiaId;
+  const studiedCount = assuntos.filter((a) =>
+    Boolean(progressHook.estudadoByAssuntoId.get(a.id)),
+  ).length;
+  const pct =
+    assuntos.length > 0
+      ? Math.round((studiedCount / assuntos.length) * 100)
+      : 0;
+  const canonicalSlug = resolvedMateria.slug ?? materia.id;
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-3">
-          <Button
-            variant="ghost"
-            size="icon"
-            asChild
-            className="mt-0.5 shrink-0"
-          >
-            <Link to="/estudo" aria-label="Voltar para Estudo">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <Button variant="ghost" size="sm" asChild className="-ml-2">
+            <Link to="/estudo">
               <ArrowLeft className="h-4 w-4" />
+              Voltar para Matérias
             </Link>
           </Button>
-          <div className="space-y-1">
-            <div className="flex items-center gap-2.5">
-              <span
-                className="h-3.5 w-3.5 shrink-0 rounded-full"
-                style={{ backgroundColor: materia.cor }}
-              />
-              <h1 className="text-2xl font-bold tracking-tight">
-                {materia.nome}
-              </h1>
-            </div>
-            {materia.descricao && (
-              <p className="text-sm text-muted-foreground">
-                {materia.descricao}
-              </p>
-            )}
-            <div className="flex flex-wrap gap-2 pt-1">
-              <Badge variant="secondary" className="font-normal">
-                {assuntos.length}{" "}
-                {assuntos.length === 1 ? "assunto" : "assuntos"}
-              </Badge>
-              <Badge variant="outline" className="font-normal">
-                {flashcards.length} flashcards
-              </Badge>
-              <Badge variant="outline" className="font-normal">
-                {flipcards.length} flipcards
-              </Badge>
-              <Badge variant="outline" className="font-normal">
-                {questoes.length} questões
-              </Badge>
-            </div>
+          <div className="flex items-center gap-2.5">
+            <span
+              className="h-4 w-4 shrink-0 rounded-full"
+              style={{ backgroundColor: materia.cor }}
+            />
+            <h1 className="text-2xl font-bold tracking-tight">{materia.nome}</h1>
           </div>
+          {materia.descricao && (
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              {materia.descricao}
+            </p>
+          )}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {enabledActivities.includes("simulado") && (
-            <Button variant="outline" asChild>
-              <Link to={`/atividades/simulado?materia=${materiaId}`}>
-                <ActivityIcon
-                  tipo="simulado"
-                  className="h-4 w-4"
-                  colored={false}
-                />
-                Simulado
-              </Link>
-            </Button>
-          )}
-          <Button asChild>
-            <Link to={`/estudo/${slugOrId}/estudar`}>
-              <BookOpen className="h-4 w-4" />
-              Estudar Matéria
-            </Link>
-          </Button>
-        </div>
+        <Button asChild>
+          <Link to={`/estudo/${canonicalSlug}/estudar`}>
+            <Play className="h-4 w-4" />
+            Praticar Matéria
+          </Link>
+        </Button>
       </div>
 
-      <section className="space-y-3">
-        <h2 className="text-lg font-semibold">Assuntos ({assuntos.length})</h2>
-        {assuntos.length === 0 ? (
-          <Card className="border-dashed">
-            <CardContent className="flex flex-col items-center justify-center py-10 text-center">
-              <p className="text-sm text-muted-foreground">
-                Nenhum assunto disponível nesta matéria ainda.
-              </p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-3">
-            {assuntos.map((a) => {
-              const rows = buildAssuntoRows(a.id);
-              const isExpanded = Boolean(expandedAssuntos[a.id]);
-              const totalAtividades = rows.reduce(
-                (sum, r) => sum + r.quantidade,
-                0,
+      {assuntos.length > 0 && (
+        <div className="space-y-1.5 rounded-xl border bg-card p-4">
+          <div className="flex items-center justify-between text-xs">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              Progresso: {studiedCount} de {assuntos.length} estudados
+            </span>
+            <span className="font-semibold tabular-nums">{pct}%</span>
+          </div>
+          <Progress value={pct} className="h-2" />
+        </div>
+      )}
+
+      <Tabs defaultValue="assuntos" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="assuntos">
+            Assuntos ({assuntos.length})
+          </TabsTrigger>
+          <TabsTrigger value="flashcards">
+            Flashcards ({flashcards.length})
+          </TabsTrigger>
+          <TabsTrigger value="flipcards">
+            Flipcards ({flipcards.length})
+          </TabsTrigger>
+          <TabsTrigger value="questoes">
+            Questões ({questoes.length})
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="assuntos" className="space-y-3">
+          {assuntos.length === 0 ? (
+            <Card className="border-dashed">
+              <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                Nenhum assunto cadastrado para esta matéria ainda.
+              </CardContent>
+            </Card>
+          ) : (
+            assuntos.map((assunto) => {
+              const isOpen = Boolean(expandedAssuntos[assunto.id]);
+              const { rows, totalCount } = buildAssuntoActivityRows(
+                assunto.id,
+                countsMap,
+                enabledActivities,
               );
-              const assuntoSlug = assuntoSlugMap.get(a.id) ?? a.id;
+              const prog = progressHook.progressByAssuntoId.get(assunto.id);
+              const status = prog?.status ?? "pendente";
 
               return (
-                <Card key={a.id}>
-                  <CardHeader className="px-4 py-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        onClick={() => toggleAssuntoActivities(a.id)}
-                        className="group min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        <div className="flex items-start gap-2">
-                          {isExpanded ? (
-                            <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-                          ) : (
-                            <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <CardTitle className="text-sm font-semibold leading-snug">
-                              {a.titulo}
-                            </CardTitle>
-                            {a.descricao &&
-                              a.descricao.trim() !== a.titulo.trim() && (
-                                <StudyMarkdown
-                                  content={a.descricao}
-                                  compact
-                                  className="mt-1.5"
-                                />
-                              )}
-                          </div>
-                        </div>
-                      </button>
-
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Tooltip content="Estudar assunto">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 shrink-0 text-primary hover:bg-primary/10"
-                            asChild
+                <Card key={assunto.id}>
+                  <CardHeader className="pb-2">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link
+                            to={`/estudo/${canonicalSlug}/estudar/${
+                              assuntoSlugMap.get(assunto.id) ?? assunto.id
+                            }`}
+                            className="font-semibold hover:text-primary hover:underline"
                           >
-                            <Link
-                              to={`/estudo/${slugOrId}/estudar/${assuntoSlug}`}
-                              aria-label={`Estudar ${a.titulo}`}
-                            >
-                              <BookOpen className="h-3.5 w-3.5" />
-                            </Link>
-                          </Button>
-                        </Tooltip>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          aria-expanded={isExpanded}
-                          onClick={() => toggleAssuntoActivities(a.id)}
-                          className="h-7 gap-1 px-2 text-[11px] font-normal text-muted-foreground hover:text-foreground"
-                        >
-                          <span>Atividades ({totalAtividades})</span>
-                          {isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          )}
-                        </Button>
+                            {assunto.titulo}
+                          </Link>
+                          <Badge
+                            variant="outline"
+                            className={cn(ASSUNTO_STATUS_META[status].badgeClass)}
+                          >
+                            {ASSUNTO_STATUS_META[status].label}
+                          </Badge>
+                        </div>
+                        {assunto.descricao && (
+                          <div className="text-xs text-muted-foreground">
+                            <StudyMarkdown content={assunto.descricao} compact />
+                          </div>
+                        )}
                       </div>
+
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={() =>
+                          setExpandedAssuntos((p) => ({
+                            ...p,
+                            [assunto.id]: !isOpen,
+                          }))
+                        }
+                      >
+                        {isOpen ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
+                        Atividades ({totalCount})
+                      </Button>
                     </div>
                   </CardHeader>
-
-                  {isExpanded && (
-                    <CardContent className="px-4 pb-3 pt-0">
-                      {rows.length === 0 ? (
-                        <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
-                          Nenhuma atividade disponível para este assunto ainda.
-                        </p>
-                      ) : (
-                        <div className="overflow-x-auto rounded-lg border">
-                          <table className="w-full text-xs">
-                            <thead>
-                              <tr className="border-b bg-muted/40 text-left text-[11px] text-muted-foreground">
-                                <th className="w-12 px-2 py-1.5 text-center font-medium">
-                                  Jogar
-                                </th>
-                                <th className="w-14 px-2 py-1.5 text-center font-medium">
-                                  Ativ.
-                                </th>
-                                <th className="px-2 py-1.5 font-medium">
-                                  Nível
-                                </th>
-                                <th className="w-14 px-2 py-1.5 text-center font-medium">
-                                  Qtd
-                                </th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y">
-                              {rows.map((row) => (
-                                <tr
-                                  key={`${row.tipo}-${row.nivel}`}
-                                  className="hover:bg-muted/20"
-                                >
-                                  <td className="px-2 py-1 text-center">
-                                    <Tooltip
-                                      content={`Jogar ${row.label} (${LEVEL_LABELS[row.nivel]})`}
-                                    >
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        className="h-7 w-7 text-primary"
-                                        onClick={() =>
-                                          navigate(
-                                            `/atividades/${row.routeSlug}?materia=${materiaId}&assunto=${a.id}&nivel=${row.nivel}`,
-                                          )
-                                        }
-                                        aria-label={`Jogar ${row.label}`}
-                                      >
-                                        <Play className="h-3.5 w-3.5" />
-                                      </Button>
-                                    </Tooltip>
-                                  </td>
-                                  <td className="px-2 py-1 text-center">
-                                    <Tooltip content={row.label}>
-                                      <span
-                                        className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-muted/40"
-                                        aria-label={row.label}
-                                      >
-                                        <ActivityIcon
-                                          tipo={row.tipo}
-                                          className="h-4 w-4"
-                                        />
-                                      </span>
-                                    </Tooltip>
-                                  </td>
-                                  <td className="px-2 py-1">
-                                    <Badge
-                                      variant="secondary"
-                                      className="px-1.5 py-0 text-[11px] font-normal"
-                                    >
-                                      {LEVEL_LABELS[row.nivel]}
-                                    </Badge>
-                                  </td>
-                                  <td className="px-2 py-1 text-center font-mono text-xs">
-                                    {row.quantidade}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      )}
+                  {isOpen && (
+                    <CardContent className="pt-0">
+                      <AssuntoActivitiesTable
+                        materiaId={materia.id}
+                        assuntoId={assunto.id}
+                        rows={rows}
+                      />
                     </CardContent>
                   )}
                 </Card>
               );
-            })}
-          </div>
-        )}
-      </section>
+            })
+          )}
+        </TabsContent>
+
+        <TabsContent value="flashcards">
+          <ItemSummaryTable
+            rows={flashcards.map((fc) => ({
+              id: fc.id,
+              assunto: assuntoTitleMap.get(fc.assunto_id) ?? "Geral",
+              preview: fc.topicos.join(" • "),
+              nivel: fc.nivel,
+            }))}
+          />
+        </TabsContent>
+
+        <TabsContent value="flipcards">
+          <ItemSummaryTable
+            rows={flipcards.map((fl) => ({
+              id: fl.id,
+              assunto: (fl.assunto_id && assuntoTitleMap.get(fl.assunto_id)) || "Geral",
+              preview: fl.pergunta,
+              nivel: fl.nivel,
+            }))}
+          />
+        </TabsContent>
+
+        <TabsContent value="questoes">
+          <ItemSummaryTable
+            rows={questoes.map((q) => ({
+              id: q.id,
+              assunto: (q.assunto_id && assuntoTitleMap.get(q.assunto_id)) || "Geral",
+              preview: q.enunciado,
+              nivel: q.nivel,
+            }))}
+          />
+        </TabsContent>
+      </Tabs>
     </div>
+  );
+}
+
+function ItemSummaryTable({
+  rows,
+}: {
+  rows: Array<{ id: string; assunto: string; preview: string; nivel: keyof typeof LEVEL_LABELS }>;
+}) {
+  if (rows.length === 0) {
+    return (
+      <Card className="border-dashed">
+        <CardContent className="py-8 text-center text-sm text-muted-foreground">
+          Nenhum item cadastrado nesta categoria.
+        </CardContent>
+      </Card>
+    );
+  }
+  return (
+    <Card>
+      <CardHeader className="sr-only">
+        <CardTitle>Lista de itens</CardTitle>
+      </CardHeader>
+      <CardContent className="overflow-x-auto p-0">
+        <table className="w-full text-xs">
+          <thead className="border-b bg-muted/40 text-left text-muted-foreground">
+            <tr>
+              <th className="px-4 py-2.5 font-medium">Assunto</th>
+              <th className="px-4 py-2.5 font-medium">Prévia</th>
+              <th className="px-4 py-2.5 font-medium">Nível</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {rows.map((r) => (
+              <tr key={r.id} className="hover:bg-muted/20">
+                <td className="px-4 py-2.5 font-medium whitespace-nowrap">
+                  {r.assunto}
+                </td>
+                <td className="max-w-md truncate px-4 py-2.5 text-muted-foreground">
+                  {r.preview}
+                </td>
+                <td className="px-4 py-2.5">
+                  <Badge variant="secondary" className="font-normal">
+                    {LEVEL_LABELS[r.nivel]}
+                  </Badge>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </CardContent>
+    </Card>
   );
 }

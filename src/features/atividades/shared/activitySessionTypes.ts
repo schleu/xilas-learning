@@ -1,8 +1,10 @@
 import type {
   AtividadeNivel,
   AtividadeTipo,
+  ItemTipo,
   PontuacaoModo,
   SessaoEncerramentoMotivo,
+  SessaoOrigem,
 } from "@/types/database";
 
 export type ActivitySessionPhase =
@@ -12,17 +14,25 @@ export type ActivitySessionPhase =
   | "saving"
   | "summary";
 
+export type PriorizacaoModo = "nenhum" | "nunca_vistos" | "mais_errados";
+
 export interface SessionConfig {
   userId: string;
   materiaId: string;
+  materiaIds?: string[];
+  assuntoId?: string | null;
   niveis: AtividadeNivel[];
   assuntoIds?: string[];
   pontuacaoModo: PontuacaoModo;
   quantidade?: number | "todos";
   embaralhar?: boolean;
-  origem?: "livre" | "assunto" | "revisao_srs" | "caderno_erros" | "refazer_erros";
+  embaralharAlternativas?: boolean;
+  priorizar?: PriorizacaoModo;
+  origem?: SessaoOrigem;
   referenceSeconds?: number;
+  autoAdvance?: boolean;
   extra?: Record<string, unknown>;
+  onSaved?: (sessionId: string) => void;
 }
 
 export interface ReviewEntry {
@@ -57,11 +67,12 @@ export interface RecordedAnswer<TItem, TAnswer> {
 export interface SessionItemBase {
   id: string;
   nivel: AtividadeNivel;
+  assunto_id?: string | null;
 }
 
 export interface ActivityAdapter<TItem extends SessionItemBase, TAnswer> {
   tipo: AtividadeTipo;
-  itemTipo: "flashcard" | "flipcard" | "questao";
+  itemTipo: ItemTipo;
   loadItems(config: SessionConfig): Promise<TItem[]>;
   evaluate(item: TItem, answer: TAnswer): Promise<EvaluatedAnswer>;
   toReviewEntry(
@@ -82,6 +93,7 @@ export interface ActivitySessionSummary {
   duracaoSegundos: number;
   motivo: SessaoEncerramentoMotivo;
   saveError: string | null;
+  queuedOffline?: boolean;
   reviewEntries: ReviewEntry[];
 }
 
