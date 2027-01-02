@@ -2,59 +2,48 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Building2, Calendar } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { CardSkeleton } from "@/components/feedback/CardSkeleton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { listAssuntosByIds, listAssuntosCatalogIndex } from "@/data/assuntos";
+import { listConcursos, listConteudosByConcurso } from "@/data/concursos";
+import { listActivityItemsByMaterias } from "@/data/itens";
+import { listMaterias } from "@/data/materias";
+import { queryKeys } from "@/data/queryKeys";
 import { useAuth } from "@/features/auth/AuthContext";
-import { normalizeSearchText } from "@/features/concursos/studyHelpers";
+import { formatConcursoDate } from "@/features/concursos/concursoFormat";
+import { resolveConcursoStudyCatalog } from "@/features/concursos/conteudoMatcher";
 import { StudyWorkspace } from "@/features/estudo/StudyWorkspace";
+import { useAssuntoProgress } from "@/features/estudo/useAssuntoProgress";
+import { ConcursoCronogramaTab } from "@/features/plano/ConcursoCronogramaTab";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { useEnabledActivities } from "@/hooks/useUserProfile";
 import {
   buildAssuntoSlugMap,
   buildMateriaSlugMap,
   CONCURSO_RESERVED_SLUGS,
   resolveItemBySlugOrId,
 } from "@/lib/slug";
-import { supabase } from "@/lib/supabase";
-import {
-  ALL_ATIVIDADE_TIPOS,
-  type Assunto,
-  type Concurso,
-  type ConteudoProgramatico,
-  type Flashcard,
-  type Flipcard,
-  type Materia,
-  type Profile,
-  type Questao,
-} from "@/types/database";
-
-function formatDate(dateStr: string | null) {
-  if (!dateStr) return "A definir";
-  const [y, m, d] = dateStr.split("-");
-  if (!y || !m || !d) return dateStr;
-  return `${d}/${m}/${y}`;
-}
 
 export function ConcursoEstudoPage() {
   const { concursoSlug, assuntoSlug } = useParams<{
     concursoSlug?: string;
     assuntoSlug?: string;
   }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const enabledActivities = useEnabledActivities();
 
   const legacyAssuntoParam = searchParams.get("assunto") ?? "";
+  const activeTab =
+    searchParams.get("tab") === "cronograma" ? "cronograma" : "estudar";
 
   const { data: allConcursos = [], isLoading: loadingConcursos } = useQuery({
-    queryKey: ["concursos"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("concursos")
-        .select("*")
-        .order("data_prova", { ascending: true, nullsFirst: false });
-      if (error) throw error;
-      return data as Concurso[];
-    },
+    queryKey: queryKeys.concursos.all,
+    queryFn: listConcursos,
   });
 
   const resolvedConcurso = useMemo(
@@ -69,17 +58,16 @@ export function ConcursoEstudoPage() {
   const concurso = resolvedConcurso.item;
   const id = concurso?.id;
   const canonicalConcursoSlug = resolvedConcurso.slug;
+  usePageTitle(concurso ? `Estudar — ${concurso.titulo}` : null);
 
-  const { data: allMaterias = [] } = useQuery({
-    queryKey: ["materias"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("materias")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data as Materia[];
-    },
+  const { data: allMaterias = [], isLoading: loadingAllMaterias } = useQuery({
+    queryKey: queryKeys.materias.all,
+    queryFn: listMaterias,
+  });
+
+  const { data: allAssuntos = [], isLoading: loadingAllAssuntos } = useQuery({
+    queryKey: queryKeys.assuntos.catalogIndex,
+    queryFn: listAssuntosCatalogIndex,
   });
 
   const allMateriaSlugMap = useMemo(
@@ -88,140 +76,49 @@ export function ConcursoEstudoPage() {
   );
 
   const { data: conteudos = [], isLoading: loadingConteudos } = useQuery({
-    queryKey: ["concurso-estudo-conteudos", id],
+    queryKey: queryKeys.concursos.conteudos(id ?? ""),
     enabled: Boolean(id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("conteudos_programaticos")
-        .select("*")
-        .eq("concurso_id", id!)
-        .order("ordem", { ascending: true });
-      if (error) throw error;
-      return data as ConteudoProgramatico[];
-    },
+    queryFn: () => listConteudosByConcurso(id!),
   });
 
-  const linkedMateriaIdsFromConteudos = useMemo(
+  const catalogReady =
+    Boolean(id) &&
+    !loadingConteudos &&
+    !loadingAllMaterias &&
+    !loadingAllAssuntos;
+
+  const studyCatalog = useMemo(
     () =>
-      Array.from(
-        new Set(
-          conteudos
-            .map((c) => c.materia_id)
-            .filter((mid): mid is string => Boolean(mid)),
-        ),
-      ),
-    [conteudos],
+      resolveConcursoStudyCatalog({
+        concursoId: id ?? "",
+        conteudos,
+        allMaterias,
+        allAssuntos,
+      }),
+    [id, conteudos, allMaterias, allAssuntos],
   );
 
-  const { data: materias = [], isLoading: loadingMaterias } = useQuery({
-    queryKey: [
-      "concurso-estudo-materias",
-      id,
-      linkedMateriaIdsFromConteudos.join(","),
-    ],
-    enabled: Boolean(id) && !loadingConteudos,
-    queryFn: async () => {
-      let query = supabase
-        .from("materias")
-        .select("*")
-        .order("created_at", { ascending: true });
-
-      if (linkedMateriaIdsFromConteudos.length > 0) {
-        query = query.or(
-          `concurso_id.eq.${id!},id.in.(${linkedMateriaIdsFromConteudos.join(",")})`,
-        );
-      } else {
-        query = query.eq("concurso_id", id!);
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-      return data as Materia[];
-    },
-  });
-
+  const materias = studyCatalog.workspaceMaterias;
   const materiaIds = useMemo(() => materias.map((m) => m.id), [materias]);
+  const workspaceAssuntoIds = useMemo(
+    () => studyCatalog.workspaceAssuntos.map((a) => a.id),
+    [studyCatalog.workspaceAssuntos],
+  );
+  const idsKey = workspaceAssuntoIds.join(",");
+
+  const progressHook = useAssuntoProgress(user?.id, workspaceAssuntoIds);
 
   const { data: assuntos = [], isLoading: loadingAssuntos } = useQuery({
-    queryKey: ["concurso-estudo-assuntos", id, materiaIds.join(",")],
-    enabled: materiaIds.length > 0,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("assuntos")
-        .select("*")
-        .in("materia_id", materiaIds)
-        .order("ordem", { ascending: true });
-      if (error) throw error;
-      return data as Assunto[];
-    },
+    queryKey: queryKeys.assuntos.byIds(idsKey),
+    enabled: catalogReady && workspaceAssuntoIds.length > 0,
+    queryFn: () => listAssuntosByIds(workspaceAssuntoIds),
   });
 
   const { data: activityData } = useQuery({
-    queryKey: ["concurso-estudo-atividades", id, materiaIds.join(",")],
+    queryKey: queryKeys.questoes.byMaterias(materiaIds.join(",")),
     enabled: materiaIds.length > 0,
-    queryFn: async () => {
-      const [fcRes, flRes, qRes] = await Promise.all([
-        supabase
-          .from("flashcards")
-          .select("id, materia_id, assunto_id, nivel, topicos")
-          .in("materia_id", materiaIds),
-        supabase
-          .from("flipcards")
-          .select("id, materia_id, assunto_id, nivel, pergunta")
-          .in("materia_id", materiaIds),
-        supabase
-          .from("questoes")
-          .select("id, materia_id, assunto_id, tipo, nivel, enunciado")
-          .in("materia_id", materiaIds),
-      ]);
-
-      return {
-        flashcards: (fcRes.data ?? []) as Pick<
-          Flashcard,
-          "id" | "materia_id" | "assunto_id" | "nivel" | "topicos"
-        >[],
-        flipcards: (flRes.data ?? []) as Pick<
-          Flipcard,
-          "id" | "materia_id" | "assunto_id" | "nivel" | "pergunta"
-        >[],
-        questoes: (qRes.data ?? []) as Pick<
-          Questao,
-          "id" | "materia_id" | "assunto_id" | "tipo" | "nivel" | "enunciado"
-        >[],
-      };
-    },
+    queryFn: () => listActivityItemsByMaterias(materiaIds),
   });
-
-  const { data: profile } = useQuery({
-    queryKey: ["profile", user?.id],
-    enabled: Boolean(user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user!.id)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
-
-  const enabledActivities =
-    profile?.enabled_activities && profile.enabled_activities.length > 0
-      ? profile.enabled_activities
-      : ALL_ATIVIDADE_TIPOS;
-
-  const unlinkedConteudos = useMemo(() => {
-    const linkedIds = new Set(materias.map((m) => m.id));
-    const linkedNames = new Set(
-      materias.map((m) => normalizeSearchText(m.nome)),
-    );
-    return conteudos.filter((c) => {
-      if (c.materia_id && linkedIds.has(c.materia_id)) return false;
-      if (linkedNames.has(normalizeSearchText(c.titulo))) return false;
-      return true;
-    });
-  }, [conteudos, materias]);
 
   const assuntoSlugMap = useMemo(
     () => buildAssuntoSlugMap(assuntos),
@@ -252,7 +149,15 @@ export function ConcursoEstudoPage() {
   }, [assuntos, assuntoSlug, legacyAssuntoParam]);
 
   useEffect(() => {
-    if (loadingConcursos || loadingAssuntos || !canonicalConcursoSlug) return;
+    if (
+      loadingConcursos ||
+      !catalogReady ||
+      loadingAssuntos ||
+      !canonicalConcursoSlug ||
+      activeTab === "cronograma"
+    ) {
+      return;
+    }
 
     if (selectedAssunto) {
       const targetAssuntoSlug = assuntoSlugMap.get(selectedAssunto.id);
@@ -282,6 +187,7 @@ export function ConcursoEstudoPage() {
     }
   }, [
     loadingConcursos,
+    catalogReady,
     loadingAssuntos,
     canonicalConcursoSlug,
     concursoSlug,
@@ -291,6 +197,7 @@ export function ConcursoEstudoPage() {
     assuntos.length,
     assuntoSlugMap,
     navigate,
+    activeTab,
   ]);
 
   const handleSelectAssunto = (assuntoId: string) => {
@@ -300,13 +207,14 @@ export function ConcursoEstudoPage() {
     );
   };
 
-  if (loadingConcursos || loadingConteudos || loadingMaterias) {
+  if (loadingConcursos || (Boolean(id) && !catalogReady)) {
     return (
-      <div className="space-y-4">
-        <div className="h-14 animate-pulse rounded-xl bg-muted/40" />
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="h-96 animate-pulse rounded-xl bg-muted/40 lg:col-span-8" />
-          <div className="h-96 animate-pulse rounded-xl bg-muted/40 lg:col-span-4" />
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <CardSkeleton lines={6} />
+        </div>
+        <div className="lg:col-span-4">
+          <CardSkeleton lines={6} />
         </div>
       </div>
     );
@@ -327,43 +235,93 @@ export function ConcursoEstudoPage() {
   }
 
   return (
-    <StudyWorkspace
-      backTo="/concursos"
-      backLabel="Voltar para Concursos"
-      title={concurso.titulo}
-      headerBadges={
-        <>
-          {concurso.banca_examinadora && (
-            <Badge variant="secondary" className="gap-1 font-normal">
-              <Building2 className="h-3 w-3" />
-              Banca: {concurso.banca_examinadora}
-            </Badge>
-          )}
-          {concurso.data_prova && (
-            <Badge variant="outline" className="gap-1 font-normal">
-              <Calendar className="h-3 w-3" />
-              Prova: {formatDate(concurso.data_prova)}
-            </Badge>
-          )}
-        </>
-      }
-      materias={materias}
-      assuntos={assuntos}
-      flashcards={activityData?.flashcards ?? []}
-      flipcards={activityData?.flipcards ?? []}
-      questoes={activityData?.questoes ?? []}
-      enabledActivities={enabledActivities}
-      selectedAssunto={selectedAssunto}
-      onSelectAssunto={handleSelectAssunto}
-      getMateriaHref={(mid) =>
-        `/estudo/${allMateriaSlugMap.get(mid) ?? mid}`
-      }
-      unlinkedConteudos={unlinkedConteudos}
-      emptyStateExtraActions={
-        <Button variant="outline" asChild>
-          <Link to="/estudo">Ir para Estudo</Link>
-        </Button>
-      }
-    />
+    <Tabs
+      value={activeTab}
+      onValueChange={(next) => {
+        const nextParams = new URLSearchParams(searchParams);
+        if (next === "cronograma") nextParams.set("tab", "cronograma");
+        else nextParams.delete("tab");
+        setSearchParams(nextParams, { replace: true });
+      }}
+      className="space-y-4"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <TabsList>
+          <TabsTrigger value="estudar">Estudar</TabsTrigger>
+          <TabsTrigger value="cronograma">Cronograma</TabsTrigger>
+        </TabsList>
+      </div>
+
+      <TabsContent value="estudar" className="mt-0">
+        <StudyWorkspace
+          backTo="/concursos"
+          backLabel="Voltar para Concursos"
+          title={concurso.titulo}
+          headerBadges={
+            <>
+              {concurso.banca_examinadora && (
+                <Badge variant="secondary" className="gap-1 font-normal">
+                  <Building2 className="h-3 w-3" />
+                  Banca: {concurso.banca_examinadora}
+                </Badge>
+              )}
+              {concurso.data_prova && (
+                <Badge variant="outline" className="gap-1 font-normal">
+                  <Calendar className="h-3 w-3" />
+                  Prova: {formatConcursoDate(concurso.data_prova)}
+                </Badge>
+              )}
+            </>
+          }
+          headerActions={
+            <Button variant="outline" size="sm" asChild>
+              <Link to={`/concursos/${canonicalConcursoSlug ?? id}`}>
+                Ver Concurso
+              </Link>
+            </Button>
+          }
+          materias={materias}
+          catalogMateriaIds={studyCatalog.catalogMatchedMateriaIds}
+          assuntos={assuntos}
+          flashcards={activityData?.flashcards ?? []}
+          flipcards={activityData?.flipcards ?? []}
+          questoes={activityData?.questoes ?? []}
+          enabledActivities={enabledActivities}
+          selectedAssunto={selectedAssunto}
+          onSelectAssunto={handleSelectAssunto}
+          getMateriaHref={(mid) =>
+            `/estudo/${allMateriaSlugMap.get(mid) ?? mid}`
+          }
+          unlinkedConteudos={studyCatalog.unlinkedConteudos}
+          estudadoByAssuntoId={progressHook.estudadoByAssuntoId}
+          progressByAssuntoId={progressHook.progressByAssuntoId}
+          pendingAssuntoProgressId={progressHook.pendingAssuntoId}
+          onToggleAssuntoEstudado={
+            user ? progressHook.toggleAssuntoEstudado : undefined
+          }
+          onTransitionAssunto={user ? progressHook.transitionAssunto : undefined}
+          emptyStateExtraActions={
+            <Button variant="outline" asChild>
+              <Link to="/estudo">Ir para Estudo</Link>
+            </Button>
+          }
+        />
+      </TabsContent>
+
+      <TabsContent value="cronograma" className="mt-0">
+        <ConcursoCronogramaTab
+          concursoId={concurso.id}
+          concursoSlug={canonicalConcursoSlug ?? concurso.id}
+          dataProva={concurso.data_prova}
+          assuntos={assuntos}
+          materias={materias}
+          assuntoSlugMap={assuntoSlugMap}
+          estudadoByAssuntoId={progressHook.estudadoByAssuntoId}
+          onMarkAssuntoStudied={(aid) =>
+            progressHook.transitionAssunto(aid, { type: "mark_studied" })
+          }
+        />
+      </TabsContent>
+    </Tabs>
   );
 }

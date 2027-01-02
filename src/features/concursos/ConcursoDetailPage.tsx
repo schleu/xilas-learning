@@ -13,6 +13,17 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CardSkeleton } from "@/components/feedback/CardSkeleton";
+import { usePageTitle } from "@/hooks/usePageTitle";
+import { listAssuntosCatalogIndex } from "@/data/assuntos";
+import {
+  getConcursoById,
+  listConcursos,
+  listConteudosByConcurso,
+  listProvasByConcurso,
+} from "@/data/concursos";
+import { listMaterias } from "@/data/materias";
+import { queryKeys } from "@/data/queryKeys";
 import {
   listUserConcursos,
   upsertUserConcursoInscricao,
@@ -24,13 +35,19 @@ import {
 import { useAuth } from "@/features/auth/AuthContext";
 import { ConcursoConteudosCard } from "@/features/concursos/ConcursoConteudosCard";
 import { ConcursoInfoCards } from "@/features/concursos/ConcursoInfoCards";
+import { ConcursoProvasCard } from "@/features/concursos/ConcursoProvasCard";
+import { ConcursoStatusBadge } from "@/features/concursos/ConcursoStatusBadge";
 import {
+  resolveConcursoStudyCatalog,
+  type AssuntoMatchSource,
+} from "@/features/concursos/conteudoMatcher";
+import {
+  buildAssuntoSlugMap,
   buildMateriaSlugMap,
   CONCURSO_RESERVED_SLUGS,
   resolveItemBySlugOrId,
 } from "@/lib/slug";
-import { supabase } from "@/lib/supabase";
-import type { Concurso, ConteudoProgramatico, Materia } from "@/types/database";
+import type { Concurso, ConteudoProgramatico, Materia, Prova } from "@/types/database";
 
 export function ConcursoDetailPage() {
   const { concursoSlug } = useParams<{ concursoSlug: string }>();
@@ -44,19 +61,12 @@ export function ConcursoDetailPage() {
   );
 
   const { data: allConcursos = [], isLoading: loadingConcursos } = useQuery({
-    queryKey: ["concursos"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("concursos")
-        .select("*")
-        .order("data_prova", { ascending: true, nullsFirst: false });
-      if (error) throw error;
-      return (data ?? []) as Concurso[];
-    },
+    queryKey: queryKeys.concursos.all,
+    queryFn: listConcursos,
   });
 
   const { data: userConcursos = [] } = useQuery({
-    queryKey: ["user-concursos", user?.id],
+    queryKey: queryKeys.userConcursos(user?.id),
     enabled: Boolean(user?.id),
     queryFn: () => listUserConcursos(user!.id),
   });
@@ -72,6 +82,7 @@ export function ConcursoDetailPage() {
 
   const id = resolved.item?.id;
   const canonicalSlug = resolved.slug;
+  usePageTitle(resolved.item?.titulo);
 
   useEffect(() => {
     if (resolved.matchedById && canonicalSlug) {
@@ -80,32 +91,24 @@ export function ConcursoDetailPage() {
   }, [resolved.matchedById, canonicalSlug, navigate]);
 
   const { data: detailData, isLoading: loadingDetail } = useQuery({
-    queryKey: ["concurso", id],
+    queryKey: queryKeys.concursos.detail(id ?? ""),
     enabled: Boolean(id),
     queryFn: async () => {
-      const [
-        { data: concurso, error: cErr },
-        { data: conteudos, error: iErr },
-        { data: allMaterias, error: mErr },
-      ] = await Promise.all([
-        supabase.from("concursos").select("*").eq("id", id!).single(),
-        supabase
-          .from("conteudos_programaticos")
-          .select("*")
-          .eq("concurso_id", id!)
-          .order("ordem", { ascending: true }),
-        supabase
-          .from("materias")
-          .select("*")
-          .order("nome", { ascending: true }),
-      ]);
-      if (cErr) throw cErr;
-      if (iErr) throw iErr;
-      if (mErr) throw mErr;
+      const [concurso, conteudos, allMaterias, allAssuntos, provas] =
+        await Promise.all([
+          getConcursoById(id!),
+          listConteudosByConcurso(id!),
+          listMaterias(),
+          listAssuntosCatalogIndex(),
+          listProvasByConcurso(id!),
+        ]);
+      if (!concurso) throw new Error("Concurso não encontrado.");
       return {
         concurso: concurso as Concurso,
-        conteudos: (conteudos ?? []) as ConteudoProgramatico[],
-        allMaterias: (allMaterias ?? []) as Materia[],
+        conteudos: conteudos as ConteudoProgramatico[],
+        allMaterias: allMaterias as Materia[],
+        allAssuntos: allAssuntos as AssuntoMatchSource[],
+        provas: provas as Prova[],
       };
     },
   });
@@ -192,26 +195,34 @@ export function ConcursoDetailPage() {
 
   const concurso = detailData?.concurso ?? resolved.item ?? null;
   const allMaterias = detailData?.allMaterias ?? [];
+  const allAssuntos = detailData?.allAssuntos ?? [];
+  const provas = detailData?.provas ?? [];
 
-  const linkedMaterias = useMemo(
-    () => (id ? allMaterias.filter((m) => m.concurso_id === id) : []),
-    [allMaterias, id],
+  const studyCatalog = useMemo(
+    () =>
+      resolveConcursoStudyCatalog({
+        concursoId: id ?? "",
+        conteudos,
+        allMaterias,
+        allAssuntos,
+      }),
+    [id, conteudos, allMaterias, allAssuntos],
   );
   const materiaSlugMap = useMemo(
     () => buildMateriaSlugMap(allMaterias),
     [allMaterias],
   );
-  const materiaById = useMemo(
-    () => new Map(allMaterias.map((m) => [m.id, m])),
-    [allMaterias],
+  const workspaceAssuntoSlugMap = useMemo(
+    () => buildAssuntoSlugMap(studyCatalog.workspaceAssuntos),
+    [studyCatalog.workspaceAssuntos],
   );
 
   if (loadingConcursos || (Boolean(id) && loadingDetail && !detailData)) {
     return (
       <div className="space-y-4">
-        <div className="h-14 animate-pulse rounded-xl bg-muted/40" />
-        <div className="h-28 animate-pulse rounded-xl bg-muted/40" />
-        <div className="h-64 animate-pulse rounded-xl bg-muted/40" />
+        <CardSkeleton lines={1} />
+        <CardSkeleton lines={2} />
+        <CardSkeleton lines={4} />
       </div>
     );
   }
@@ -251,6 +262,7 @@ export function ConcursoDetailPage() {
               <h1 className="text-2xl font-bold tracking-tight">
                 {concurso.titulo}
               </h1>
+              <ConcursoStatusBadge status={concurso.status} />
               <Badge variant={inscricaoFeita ? "default" : "secondary"}>
                 {inscricaoFeita ? "Inscrito" : "Inscrição pendente"}
               </Badge>
@@ -290,15 +302,17 @@ export function ConcursoDetailPage() {
 
       <ConcursoInfoCards concurso={concurso} />
 
-      {linkedMaterias.length > 0 && (
+      <ConcursoProvasCard provas={provas} />
+
+      {studyCatalog.workspaceMaterias.length > 0 && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base">
-              Matérias Vinculadas ({linkedMaterias.length})
+              Matérias Vinculadas ({studyCatalog.workspaceMaterias.length})
             </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-2">
-            {linkedMaterias.map((materia) => (
+            {studyCatalog.workspaceMaterias.map((materia) => (
               <Button key={materia.id} variant="outline" size="sm" asChild>
                 <Link
                   to={`/estudo/${materiaSlugMap.get(materia.id) ?? materia.id}`}
@@ -308,6 +322,14 @@ export function ConcursoDetailPage() {
                     style={{ backgroundColor: materia.cor }}
                   />
                   {materia.nome}
+                  {studyCatalog.catalogMatchedMateriaIds.has(materia.id) && (
+                    <Badge
+                      variant="secondary"
+                      className="ml-0.5 px-1.5 py-0 text-[10px] font-normal"
+                    >
+                      Catálogo
+                    </Badge>
+                  )}
                 </Link>
               </Button>
             ))}
@@ -316,9 +338,11 @@ export function ConcursoDetailPage() {
       )}
 
       <ConcursoConteudosCard
+        concursoSlug={slugOrId}
         conteudos={conteudos}
-        materiaById={materiaById}
+        matchByConteudoId={studyCatalog.matchByConteudoId}
         materiaSlugMap={materiaSlugMap}
+        workspaceAssuntoSlugMap={workspaceAssuntoSlugMap}
         concluidoByConteudoId={concluidoByConteudoId}
         pendingConteudoId={pendingConteudoId}
         onToggleConcluido={

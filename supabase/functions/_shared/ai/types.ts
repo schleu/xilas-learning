@@ -29,6 +29,8 @@ export interface AIProviderConfig {
   model: string;
   baseUrl?: string;
   timeoutMs: number;
+  extraHeaders?: Record<string, string>;
+  supportsJsonObjectFormat?: boolean;
 }
 
 export function extractJsonFromText(text: string): unknown {

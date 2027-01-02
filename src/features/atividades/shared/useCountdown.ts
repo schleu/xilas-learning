@@ -14,23 +14,25 @@ export function useCountdown({
   const [secondsLeft, setSecondsLeft] = useState(
     Math.max(0, Math.round(initialSeconds)),
   );
+  const secondsLeftRef = useRef(secondsLeft);
+  secondsLeftRef.current = secondsLeft;
   const expiredRef = useRef(false);
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
 
   const reset = useCallback(
     (nextSeconds?: number) => {
+      const normalized = Math.max(0, Math.round(nextSeconds ?? initialSeconds));
       expiredRef.current = false;
-      setSecondsLeft(
-        Math.max(0, Math.round(nextSeconds ?? initialSeconds)),
-      );
+      secondsLeftRef.current = normalized;
+      setSecondsLeft(normalized);
     },
     [initialSeconds],
   );
 
   useEffect(() => {
     if (!running) return;
-    if (secondsLeft <= 0) {
+    if (secondsLeftRef.current <= 0) {
       if (!expiredRef.current) {
         expiredRef.current = true;
         onExpireRef.current?.();
@@ -42,18 +44,21 @@ export function useCountdown({
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           window.clearInterval(id);
+          secondsLeftRef.current = 0;
           if (!expiredRef.current) {
             expiredRef.current = true;
             onExpireRef.current?.();
           }
           return 0;
         }
-        return prev - 1;
+        const next = prev - 1;
+        secondsLeftRef.current = next;
+        return next;
       });
     }, 1000);
 
     return () => window.clearInterval(id);
-  }, [running, secondsLeft]);
+  }, [running]);
 
   return { secondsLeft, reset };
 }

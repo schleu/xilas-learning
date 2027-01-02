@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Loader2, Save, Trash2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,110 +11,58 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { PasswordInput } from "@/components/ui/password-input";
 import { Switch } from "@/components/ui/switch";
+import { isSupabaseConfigured } from "@/data/auth";
+import { updateProfile } from "@/data/profile";
+import { queryKeys } from "@/data/queryKeys";
+import { ActivityPreferencesCard } from "@/features/auth/ActivityPreferencesCard";
 import { useAuth } from "@/features/auth/AuthContext";
+import { AvatarUploadCard } from "@/features/auth/AvatarUploadCard";
 import {
   canConfirmAccountDeletion,
   performDeleteAccount,
 } from "@/features/auth/deleteAccount";
+import { DeleteAccountDialog } from "@/features/auth/DeleteAccountDialog";
 import { getUserNickname } from "@/features/auth/nickname";
+import { useUserProfile } from "@/hooks/useUserProfile";
 import { deleteAccount } from "@/lib/edgeFunctions";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-import {
-  ALL_ATIVIDADE_TIPOS,
-  type AtividadeTipo,
-  type Profile,
-} from "@/types/database";
-
-const ACTIVITY_OPTIONS: Array<{
-  tipo: AtividadeTipo;
-  label: string;
-  description: string;
-}> = [
-  {
-    tipo: "flashcard",
-    label: "Flashcards",
-    description: "Revisão rápida por assunto e tópicos em poucas palavras.",
-  },
-  {
-    tipo: "flipcard",
-    label: "Flipcards",
-    description: "Cartões frente e verso com giro automático configurável.",
-  },
-  {
-    tipo: "quiz",
-    label: "Quiz",
-    description: "Questões objetivas de múltipla escolha (a–e).",
-  },
-  {
-    tipo: "quiz_escrito",
-    label: "Quiz Escrito",
-    description: "Questões discursivas com avaliação inteligente por IA.",
-  },
-  {
-    tipo: "simulado",
-    label: "Simulado",
-    description: "Prova cronometrada com múltiplas matérias e modo foco.",
-  },
-];
+import { ALL_ATIVIDADE_TIPOS, type AtividadeTipo } from "@/types/database";
 
 export function PerfilPage() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { data: profile } = useUserProfile();
 
   const [displayName, setDisplayName] = useState("");
   const [showInRanking, setShowInRanking] = useState(true);
+  const [metaMinutosSemana, setMetaMinutosSemana] = useState(300);
+  const [focusModeAuto, setFocusModeAuto] = useState(true);
   const [enabledActivities, setEnabledActivities] =
     useState<AtividadeTipo[]>(ALL_ATIVIDADE_TIPOS);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [confirmText, setConfirmText] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
 
-  const { data: profile } = useQuery({
-    queryKey: ["profile", user?.id],
-    enabled: Boolean(user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user!.id)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
-
   useEffect(() => {
     if (!profile) return;
     setDisplayName(profile.display_name ?? "");
     setShowInRanking(profile.show_in_global_ranking ?? true);
-    if (
+    setMetaMinutosSemana(profile.meta_minutos_semana ?? 300);
+    setFocusModeAuto(profile.focus_mode_auto ?? true);
+    setEnabledActivities(
       Array.isArray(profile.enabled_activities) &&
-      profile.enabled_activities.length > 0
-    ) {
-      setEnabledActivities(profile.enabled_activities);
-    } else {
-      setEnabledActivities(ALL_ATIVIDADE_TIPOS);
-    }
+        profile.enabled_activities.length > 0
+        ? profile.enabled_activities
+        : ALL_ATIVIDADE_TIPOS,
+    );
   }, [profile]);
 
   const toggleActivity = (tipo: AtividadeTipo, checked: boolean) => {
     setEnabledActivities((prev) => {
-      if (checked) {
-        return prev.includes(tipo) ? prev : [...prev, tipo];
-      }
+      if (checked) return prev.includes(tipo) ? prev : [...prev, tipo];
       if (prev.length <= 1) {
         toast.info("Mantenha ao menos 1 atividade habilitada.");
         return prev;
@@ -123,28 +71,31 @@ export function PerfilPage() {
     });
   };
 
-  const updateProfile = useMutation({
+  const saveProfile = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error("Usuário não autenticado.");
-      const { error } = await supabase
-        .from("profiles")
-        .update({
-          display_name: displayName.trim(),
-          show_in_global_ranking: showInRanking,
-          enabled_activities: enabledActivities,
-        })
-        .eq("id", user.id);
-      if (error) throw error;
+      const safeMeta = Math.max(15, Math.min(4200, Math.round(metaMinutosSemana)));
+      await updateProfile(user.id, {
+        display_name: displayName.trim() || "Estudante",
+        show_in_global_ranking: showInRanking,
+        enabled_activities: enabledActivities,
+        meta_minutos_semana: safeMeta,
+        focus_mode_auto: focusModeAuto,
+      });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["profile", user?.id] });
-      queryClient.invalidateQueries({ queryKey: ["global-ranking"] });
-      toast.success("Perfil e preferências atualizados!");
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.profile(user?.id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboard.today(user?.id),
+      });
+      toast.success("Perfil atualizado!");
     },
     onError: (err) => toast.error((err as Error).message),
   });
 
-  const currentNickname = getUserNickname(user, profile?.nickname);
+  const currentNickname = profile?.nickname ?? getUserNickname(user);
   const canConfirmDelete = canConfirmAccountDeletion({
     expectedNickname: currentNickname,
     confirmationText: confirmText,
@@ -152,37 +103,30 @@ export function PerfilPage() {
   });
 
   const deleteAccountMutation = useMutation({
-    mutationFn: () =>
-      performDeleteAccount({
+    mutationFn: async () => {
+      await performDeleteAccount({
         isConfigured: isSupabaseConfigured,
         password: deletePassword,
         deleteAccountRemote: (password) => deleteAccount({ password }),
         signOutLocal: signOut,
         clearQueryCache: () => queryClient.clear(),
-      }),
+      });
+    },
     onSuccess: () => {
       setDeleteModalOpen(false);
-      setConfirmText("");
-      setDeletePassword("");
       toast.success("Sua conta foi excluída permanentemente.");
       navigate("/login", { replace: true });
     },
-    onError: (err) => toast.error((err as Error).message),
+    onError: (err) => {
+      toast.error(
+        err instanceof Error ? err.message : "Erro ao excluir conta.",
+      );
+    },
   });
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!displayName.trim()) return;
-    updateProfile.mutate();
-  };
-
-  const handleDeleteModalOpenChange = (open: boolean) => {
-    if (deleteAccountMutation.isPending) return;
-    setDeleteModalOpen(open);
-    if (!open) {
-      setConfirmText("");
-      setDeletePassword("");
-    }
+    saveProfile.mutate();
   };
 
   const handleDeleteSubmit = (e: FormEvent) => {
@@ -196,97 +140,103 @@ export function PerfilPage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Perfil</h1>
         <p className="text-sm text-muted-foreground">
-          Gerencie seu apelido, visibilidade no Ranking Global e quais
-          atividades deseja jogar.
+          Gerencie seu avatar, metas semanais, privacidade no ranking e quais
+          atividades deseja praticar.
         </p>
       </div>
+
+      {user && (
+        <AvatarUploadCard
+          userId={user.id}
+          displayName={displayName || currentNickname || "Estudante"}
+          avatarUrl={profile?.avatar_url ?? null}
+        />
+      )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Informações da Conta</CardTitle>
             <CardDescription>
-              Nickname:{" "}
-              {(() => {
-                const nick = getUserNickname(user, profile?.nickname);
-                return nick ? `@${nick}` : "Não conectado";
-              })()}{" "}
-              • Pontos acumulados:{" "}
-              <strong>{profile?.total_points ?? 0} pts</strong>
+              {currentNickname ? `@${currentNickname}` : "Modo local"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="perfil-nome">Nome / Apelido</Label>
+              <Label htmlFor="displayName">Nome de exibição (Ranking)</Label>
               <Input
-                id="perfil-nome"
+                id="displayName"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
-                required
+                placeholder="Como você aparece no ranking"
               />
             </div>
 
-            <div className="flex items-center justify-between rounded-lg border p-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="metaMinutosSemana">
+                Meta semanal de estudo (minutos)
+              </Label>
+              <Input
+                id="metaMinutosSemana"
+                type="number"
+                min={15}
+                max={4200}
+                step={15}
+                value={metaMinutosSemana}
+                onChange={(e) =>
+                  setMetaMinutosSemana(Number(e.target.value) || 300)
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                Equivale a {(metaMinutosSemana / 60).toFixed(1)} h por semana.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
               <div>
-                <Label htmlFor="ranking-optin">
+                <div className="text-sm font-medium">
                   Aparecer no Ranking Global
-                </Label>
-                <p className="text-xs text-muted-foreground">
-                  Quando desativado, sua pontuação fica visível apenas na aba
-                  Minha Evolução.
-                </p>
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  Se desativado, suas pontuações continuam visíveis apenas para
+                  você em Minha Evolução.
+                </div>
               </div>
               <Switch
-                id="ranking-optin"
                 checked={showInRanking}
                 onCheckedChange={setShowInRanking}
               />
             </div>
-          </CardContent>
-        </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">
-              Atividades que desejo jogar
-            </CardTitle>
-            <CardDescription>
-              Escolha quais formatos aparecem no Hub de Atividades e nos cards
-              de Assuntos. Ao menos 1 atividade deve permanecer ativa.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2.5">
-            {ACTIVITY_OPTIONS.map((opt) => {
-              const checked = enabledActivities.includes(opt.tipo);
-              return (
-                <div
-                  key={opt.tipo}
-                  className="flex items-center justify-between gap-4 rounded-lg border p-3"
-                >
-                  <div>
-                    <Label htmlFor={`act-${opt.tipo}`}>{opt.label}</Label>
-                    <p className="text-xs text-muted-foreground">
-                      {opt.description}
-                    </p>
-                  </div>
-                  <Switch
-                    id={`act-${opt.tipo}`}
-                    checked={checked}
-                    onCheckedChange={(v) => toggleActivity(opt.tipo, v)}
-                  />
+            <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+              <div>
+                <div className="text-sm font-medium">
+                  Ativar Modo Foco automaticamente
                 </div>
-              );
-            })}
+                <div className="text-xs text-muted-foreground">
+                  Oculta o menu lateral durante Quiz, Quiz Escrito e Simulado.
+                </div>
+              </div>
+              <Switch
+                checked={focusModeAuto}
+                onCheckedChange={setFocusModeAuto}
+              />
+            </div>
           </CardContent>
         </Card>
 
-        <Button type="submit" disabled={updateProfile.isPending}>
-          {updateProfile.isPending ? (
+        <ActivityPreferencesCard
+          enabledActivities={enabledActivities}
+          onToggle={toggleActivity}
+        />
+
+        <Button type="submit" disabled={saveProfile.isPending}>
+          {saveProfile.isPending ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
             <Save className="h-4 w-4" />
           )}
-          Salvar Alterações
+          Salvar Preferências
         </Button>
       </form>
 
@@ -297,18 +247,19 @@ export function PerfilPage() {
             Zona de Perigo
           </CardTitle>
           <CardDescription>
-            Excluir sua conta remove permanentemente seu perfil, inscrições,
-            progresso nos tópicos, histórico de sessões e pontos do ranking. O
-            catálogo geral de estudos não é afetado. Essa ação não pode ser
-            desfeita.
+            Excluir sua conta remove permanentemente seus dados pessoais. O
+            catálogo geral de concursos e estudos permanece intacto.
           </CardDescription>
         </CardHeader>
         <CardContent>
           <Button
             type="button"
             variant="destructive"
-            onClick={() => handleDeleteModalOpenChange(true)}
-            disabled={!isSupabaseConfigured}
+            onClick={() => {
+              setConfirmText("");
+              setDeletePassword("");
+              setDeleteModalOpen(true);
+            }}
           >
             <Trash2 className="h-4 w-4" />
             Excluir minha conta
@@ -316,77 +267,18 @@ export function PerfilPage() {
         </CardContent>
       </Card>
 
-      <Dialog
+      <DeleteAccountDialog
         open={deleteModalOpen}
-        onOpenChange={handleDeleteModalOpenChange}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Excluir conta permanentemente</DialogTitle>
-            <DialogDescription>
-              Esta ação é irreversível. Seu perfil, inscrições, progresso,
-              histórico de sessões e pontuação serão apagados permanentemente,
-              sem afetar o catálogo geral de conteúdos.
-            </DialogDescription>
-          </DialogHeader>
-
-          <form onSubmit={handleDeleteSubmit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label htmlFor="delete-confirm-nickname">
-                {currentNickname
-                  ? `Digite @${currentNickname} para confirmar`
-                  : "Digite EXCLUIR para confirmar"}
-              </Label>
-              <Input
-                id="delete-confirm-nickname"
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder={currentNickname ?? "EXCLUIR"}
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                disabled={deleteAccountMutation.isPending}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="delete-confirm-password">
-                Confirme sua senha atual
-              </Label>
-              <PasswordInput
-                id="delete-confirm-password"
-                value={deletePassword}
-                onChange={(e) => setDeletePassword(e.target.value)}
-                placeholder="Sua senha atual"
-                autoComplete="current-password"
-                disabled={deleteAccountMutation.isPending}
-              />
-            </div>
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => handleDeleteModalOpenChange(false)}
-                disabled={deleteAccountMutation.isPending}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="submit"
-                variant="destructive"
-                disabled={!canConfirmDelete || deleteAccountMutation.isPending}
-              >
-                {deleteAccountMutation.isPending && (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                )}
-                Excluir conta permanentemente
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+        onOpenChange={setDeleteModalOpen}
+        expectedNickname={currentNickname ?? ""}
+        confirmText={confirmText}
+        onConfirmTextChange={setConfirmText}
+        password={deletePassword}
+        onPasswordChange={setDeletePassword}
+        canConfirm={canConfirmDelete}
+        pending={deleteAccountMutation.isPending}
+        onSubmit={handleDeleteSubmit}
+      />
     </div>
   );
 }

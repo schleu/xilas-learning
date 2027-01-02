@@ -1,24 +1,29 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import { saveCompletedSession } from "@/data/sessions";
+import {
+  enqueuePendingSession,
+  removePendingSession,
+  saveWithRetry,
+} from "@/lib/pendingSessions";
 import { shuffle } from "@/lib/shuffle";
 import type { SessaoEncerramentoMotivo } from "@/types/database";
-import {
-  getPredominantNivel,
-  type ActivityAdapter,
-  type ActivitySessionPhase,
-  type ActivitySessionSummary,
-  type RecordedAnswer,
-  type ReviewEntry,
-  type SessionConfig,
-  type SessionItemBase,
+import type {
+  ActivityAdapter,
+  ActivitySessionPhase,
+  ActivitySessionSummary,
+  RecordedAnswer,
+  SessionConfig,
+  SessionItemBase,
 } from "./activitySessionTypes";
-import { calculateAccuracyRate, calculateItemPoints } from "./scoring";
+import { calculateItemPoints } from "./scoring";
+import { buildSessionPayloadAndDraft } from "./sessionPayload";
 
 export type {
   ActivityAdapter,
   ActivitySessionPhase,
   ActivitySessionSummary,
   EvaluatedAnswer,
+  PriorizacaoModo,
   RecordedAnswer,
   ReviewEntry,
   SessionConfig,
@@ -30,9 +35,12 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
   options: {
     saveSession?: typeof saveCompletedSession;
     rng?: () => number;
+    enableOfflineRetry?: boolean;
+    onSaved?: (sessionId: string) => void;
   } = {},
 ) {
   const saveFn = options.saveSession ?? saveCompletedSession;
+  const enableOfflineRetry = options.enableOfflineRetry ?? false;
   const [phase, setPhase] = useState<ActivitySessionPhase>("setup");
   const [config, setConfig] = useState<SessionConfig | null>(null);
   const [items, setItems] = useState<TItem[]>([]);
@@ -47,6 +55,7 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
   const itemStartedAtRef = useRef<number>(0);
   const lastSavePayloadRef = useRef<Parameters<typeof saveCompletedSession>[0] | null>(null);
   const lastSummaryDraftRef = useRef<ActivitySessionSummary | null>(null);
+  const finishingRef = useRef(false);
 
   const beginWithItems = useCallback(
     (nextConfig: SessionConfig, loadedItems: TItem[]) => {
@@ -60,6 +69,7 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
       itemStartedAtRef.current = Date.now();
       lastSavePayloadRef.current = null;
       lastSummaryDraftRef.current = null;
+      finishingRef.current = false;
       setPhase("running");
     },
     [],
@@ -74,10 +84,7 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
         if (nextConfig.embaralhar) {
           loaded = shuffle(loaded, options.rng);
         }
-        if (
-          typeof nextConfig.quantidade === "number" &&
-          nextConfig.quantidade > 0
-        ) {
+        if (typeof nextConfig.quantidade === "number" && nextConfig.quantidade > 0) {
           loaded = loaded.slice(0, nextConfig.quantidade);
         }
         if (loaded.length === 0) {
@@ -152,28 +159,62 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
     });
   }, []);
 
+  const goToIndex = useCallback(
+    (idx: number) => {
+      const clamped = Math.max(0, Math.min(items.length - 1, idx));
+      setCurrentIndex((prev) => {
+        if (clamped !== prev) itemStartedAtRef.current = Date.now();
+        return clamped;
+      });
+    },
+    [items.length],
+  );
+
   const persistSummary = useCallback(
     async (
       payload: Parameters<typeof saveCompletedSession>[0],
       draft: ActivitySessionSummary,
+      onSavedCb?: (sessionId: string) => void,
     ) => {
       setPhase("saving");
       lastSavePayloadRef.current = payload;
       lastSummaryDraftRef.current = draft;
       try {
-        const sessionId = await saveFn(payload);
-        setSummary({ ...draft, sessionId, saveError: null });
+        const sessionId = enableOfflineRetry
+          ? await saveWithRetry(saveFn, payload, {
+              retries: 3,
+              delaysMs: [1000, 2000, 4000],
+            })
+          : await saveFn(payload);
+        if (payload.id) removePendingSession(payload.id);
+        setSummary({
+          ...draft,
+          sessionId,
+          saveError: null,
+          queuedOffline: false,
+        });
+        onSavedCb?.(sessionId);
+        options.onSaved?.(sessionId);
       } catch (err) {
         const message =
-          err instanceof Error
-            ? err.message
-            : "Não foi possível salvar a sessão.";
-        setSummary({ ...draft, sessionId: null, saveError: message });
+          err instanceof Error ? err.message : "Não foi possível salvar a sessão.";
+        let queued = false;
+        if (enableOfflineRetry) {
+          enqueuePendingSession(payload);
+          queued = true;
+        }
+        setSummary({
+          ...draft,
+          sessionId: null,
+          saveError: message,
+          queuedOffline: queued,
+        });
       } finally {
         setPhase("summary");
+        finishingRef.current = false;
       }
     },
-    [saveFn],
+    [enableOfflineRetry, options, saveFn],
   );
 
   const finish = useCallback(
@@ -181,87 +222,17 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
       motivo: SessaoEncerramentoMotivo = "concluido",
       answersOverride?: Record<string, RecordedAnswer<TItem, TAnswer>>,
     ) => {
-      if (!config) return;
-      const effectiveMap = answersOverride ?? answersMap;
-      const recordedList = items
-        .map((item) => effectiveMap[item.id])
-        .filter((v): v is RecordedAnswer<TItem, TAnswer> => Boolean(v));
-
-      const totalAcertos = recordedList.filter((r) => r.acertou).length;
-      const pontuacaoTotal = recordedList.reduce(
-        (sum, r) => sum + r.pontosGanhos,
-        0,
-      );
-      const duracaoSegundos = Math.max(
-        0,
-        Math.round((Date.now() - sessionStartedAtRef.current) / 1000),
-      );
-      const nivelPredominante = getPredominantNivel(
+      if (!config || finishingRef.current) return;
+      finishingRef.current = true;
+      const { payload, draft } = buildSessionPayloadAndDraft({
+        adapter,
+        config,
         items,
-        config.niveis[0] ?? "iniciante",
-      );
-
-      const reviewEntries: ReviewEntry[] = recordedList.map((r) =>
-        adapter.toReviewEntry(
-          r.item,
-          r.rawAnswer,
-          {
-            acertou: r.acertou,
-            respostaUsuario: r.respostaUsuario,
-            scorePercentual: r.scorePercentual,
-            feedback: r.feedback,
-          },
-          r.pontosGanhos,
-        ),
-      );
-
-      const payload: Parameters<typeof saveCompletedSession>[0] = {
-        user_id: config.userId,
-        materia_id: config.materiaId,
-        tipo: adapter.tipo,
-        nivel: nivelPredominante,
-        pontuacao_modo:
-          adapter.tipo === "simulado" ? "sem_tempo" : config.pontuacaoModo,
-        config: {
-          quantidade: config.quantidade ?? items.length,
-          niveis: config.niveis,
-          embaralhar: Boolean(config.embaralhar),
-          assunto_ids: config.assuntoIds ?? [],
-          origem: config.origem ?? "livre",
-          ...(config.extra ?? {}),
-        },
-        total_itens: items.length,
-        itens_respondidos: recordedList.length,
-        total_acertos: totalAcertos,
-        pontuacao_total: pontuacaoTotal,
-        duracao_segundos: duracaoSegundos,
-        encerramento_motivo: motivo,
-        answers: recordedList.map((r) => ({
-          item_ref_id: r.item.id,
-          ordem: r.ordem,
-          resposta_usuario: r.respostaUsuario,
-          acertou: r.acertou,
-          score_percentual: r.scorePercentual,
-          tempo_gasto_ms: r.tempoGastoMs,
-          pontos_ganhos: r.pontosGanhos,
-          ai_feedback: r.feedback,
-        })),
-      };
-
-      const draft: ActivitySessionSummary = {
-        sessionId: null,
-        totalItens: items.length,
-        itensRespondidos: recordedList.length,
-        totalAcertos,
-        taxaAcerto: calculateAccuracyRate(totalAcertos, items.length),
-        pontuacaoTotal,
-        duracaoSegundos,
+        answersMap: answersOverride ?? answersMap,
         motivo,
-        saveError: null,
-        reviewEntries,
-      };
-
-      await persistSummary(payload, draft);
+        startedAtMs: sessionStartedAtRef.current,
+      });
+      await persistSummary(payload, draft, config.onSaved);
     },
     [adapter, answersMap, config, items, persistSummary],
   );
@@ -275,8 +246,9 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
     await persistSummary(
       lastSavePayloadRef.current,
       lastSummaryDraftRef.current,
+      config?.onSaved,
     );
-  }, [persistSummary]);
+  }, [config?.onSaved, persistSummary]);
 
   const restart = useCallback(() => {
     if (!config) {
@@ -301,6 +273,7 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
     setPhase("setup");
     setError(null);
     setSummary(null);
+    finishingRef.current = false;
   }, []);
 
   const answers = useMemo(() => Object.values(answersMap), [answersMap]);
@@ -311,9 +284,7 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
       total: items.length,
       answered: answers.length,
       percentage:
-        items.length > 0
-          ? Math.round((answers.length / items.length) * 100)
-          : 0,
+        items.length > 0 ? Math.round((answers.length / items.length) * 100) : 0,
     }),
     [answers.length, currentIndex, items.length],
   );
@@ -334,6 +305,7 @@ export function useActivitySession<TItem extends SessionItemBase, TAnswer>(
       submitAnswer,
       goNext,
       goPrev,
+      goToIndex,
       finish,
       abandon,
       restart,

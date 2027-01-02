@@ -1,7 +1,7 @@
-import { useRef, useState } from "react";
-import { Check, RotateCcw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Eye, RotateCcw } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,184 +11,137 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Progress } from "@/components/ui/progress";
+import { useConfirm } from "@/components/ui/confirm-dialog";
+import { getMateriaById } from "@/data/materias";
+import { queryKeys } from "@/data/queryKeys";
+import {
+  flashcardAdapter,
+  type FlashcardSessionItem,
+} from "@/features/atividades/flashcards/flashcardAdapter";
+import { ActivityLayout } from "@/features/atividades/shared/ActivityLayout";
 import { ActivitySetupCard } from "@/features/atividades/shared/ActivitySetupCard";
+import { ActivitySummaryScreen } from "@/features/atividades/shared/ActivitySummaryScreen";
+import { useFocusMode } from "@/features/atividades/shared/FocusModeContext";
+import { LEVEL_LABELS } from "@/features/atividades/shared/scoring";
+import { useActivityHotkeys } from "@/features/atividades/shared/useActivityHotkeys";
 import {
-  ActivitySummaryScreen,
-  type SummaryReviewItem,
-} from "@/features/atividades/shared/ActivitySummaryScreen";
-import {
-  calculateItemPoints,
-  LEVEL_LABELS,
-} from "@/features/atividades/shared/scoring";
+  useActivitySession,
+  type PriorizacaoModo,
+} from "@/features/atividades/shared/useActivitySession";
+import { usePostSessionInvalidation } from "@/features/atividades/shared/usePostSessionInvalidation";
+import { ActivityLeaveGuard } from "@/features/atividades/shared/useSafeBlocker";
 import { useAuth } from "@/features/auth/AuthContext";
-import {
-  saveCompletedSession,
-  type SessionAnswerInput,
-} from "@/lib/sessions";
-import { supabase } from "@/lib/supabase";
-import type {
-  AtividadeNivel,
-  Flashcard,
-  PontuacaoModo,
-} from "@/types/database";
+import { useLocalStorageState } from "@/hooks/useLocalStorageState";
+import { parseNiveisParam } from "@/lib/activityCatalog";
+import type { AtividadeNivel, PontuacaoModo } from "@/types/database";
 
-interface FlashcardWithAssunto extends Flashcard {
-  assunto_titulo: string;
-}
+const SHORTCUTS = [
+  { keys: "Espaço", label: "Revelar tópicos" },
+  { keys: "1", label: "Preciso revisar" },
+  { keys: "2", label: "Dominei / Acertei" },
+  { keys: "Esc", label: "Encerrar sessão" },
+  { keys: "?", label: "Mostrar atalhos" },
+];
 
 export function FlashcardsPage() {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const confirm = useConfirm();
+  const { setFocusMode } = useFocusMode();
+  const invalidateAfterSave = usePostSessionInvalidation();
 
-  const assuntoFilter = searchParams.get("assunto") ?? "";
-  const initialNivel = searchParams.get("nivel") as AtividadeNivel | null;
+  const [savedSetup, setSavedSetup] = useLocalStorageState<{
+    quantidade: number | "todos";
+    embaralhar: boolean;
+    priorizar: PriorizacaoModo;
+  }>("xilas_setup_flashcard", {
+    quantidade: 10,
+    embaralhar: true,
+    priorizar: "nenhum",
+  });
+
+  const initialNiveis = parseNiveisParam(
+    searchParams.get("niveis") ?? searchParams.get("nivel"),
+  );
   const [materiaId, setMateriaId] = useState(searchParams.get("materia") ?? "");
-  const [materiaNome, setMateriaNome] = useState("");
-  const [nivel, setNivel] = useState<AtividadeNivel>(
-    initialNivel && ["iniciante", "intermediario", "avancado", "especialista"].includes(initialNivel)
-      ? initialNivel
-      : "iniciante",
+  const [nivel, setNivel] = useState<AtividadeNivel>(initialNiveis[0]!);
+  const [niveis, setNiveis] = useState<AtividadeNivel[]>(initialNiveis);
+  const [assuntoIds, setAssuntoIds] = useState<string[]>(
+    searchParams.get("assunto") ? [searchParams.get("assunto")!] : [],
   );
   const [pontuacaoModo, setPontuacaoModo] =
     useState<PontuacaoModo>("sem_tempo");
+  const [revealed, setRevealed] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
-  const [phase, setPhase] = useState<"setup" | "running" | "summary">("setup");
-  const [cards, setCards] = useState<FlashcardWithAssunto[]>([]);
-  const [index, setIndex] = useState(0);
-  const [answers, setAnswers] = useState<SessionAnswerInput[]>([]);
-  const [reviewItems, setReviewItems] = useState<SummaryReviewItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const session = useActivitySession<FlashcardSessionItem, boolean>(
+    flashcardAdapter,
+    { enableOfflineRetry: true, onSaved: invalidateAfterSave },
+  );
 
-  const sessionStartRef = useRef<number>(0);
-  const itemStartRef = useRef<number>(0);
+  const { data: materia } = useQuery({
+    queryKey: queryKeys.materias.detail(materiaId),
+    enabled: Boolean(materiaId),
+    queryFn: () => getMateriaById(materiaId),
+  });
 
-  const startSession = async () => {
-    setLoading(true);
-    try {
-      let cardsQuery = supabase
-        .from("flashcards")
-        .select("*")
-        .eq("materia_id", materiaId)
-        .eq("nivel", nivel);
-      if (assuntoFilter) {
-        cardsQuery = cardsQuery.eq("assunto_id", assuntoFilter);
-      }
+  useEffect(() => {
+    setRevealed(false);
+  }, [session.currentIndex, session.phase]);
 
-      const [{ data: mat }, { data: rawCards, error }, { data: assuntos }] =
-        await Promise.all([
-          supabase.from("materias").select("nome").eq("id", materiaId).single(),
-          cardsQuery,
-          supabase
-            .from("assuntos")
-            .select("id, titulo")
-            .eq("materia_id", materiaId),
-        ]);
-
-      if (error) throw error;
-      if (!rawCards || rawCards.length === 0) {
-        toast.error(
-          "Nenhum flashcard cadastrado para esta matéria e nível. Cadastre no módulo de Estudo.",
-        );
-        return;
-      }
-
-      const assuntoMap = new Map(
-        (assuntos ?? []).map((a) => [a.id as string, a.titulo as string]),
-      );
-
-      setMateriaNome((mat?.nome as string) ?? "");
-      setCards(
-        (rawCards as Flashcard[]).map((c) => ({
-          ...c,
-          assunto_titulo: assuntoMap.get(c.assunto_id) ?? "Assunto",
-        })),
-      );
-      setIndex(0);
-      setAnswers([]);
-      setReviewItems([]);
-      sessionStartRef.current = Date.now();
-      itemStartRef.current = Date.now();
-      setPhase("running");
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (session.phase === "summary" || session.phase === "setup") {
+      setFocusMode(false);
     }
+  }, [session.phase, setFocusMode]);
+
+  const handleRequestExit = async () => {
+    const ok = await confirm({
+      title: "Encerrar sessão agora?",
+      description: "Suas respostas até aqui serão salvas.",
+      confirmLabel: "Encerrar",
+      variant: "destructive",
+    });
+    if (ok) void session.actions.abandon();
   };
 
   const handleAnswer = async (acertou: boolean) => {
-    const current = cards[index];
-    const elapsedMs = Date.now() - itemStartRef.current;
-    const pontos = calculateItemPoints({
-      atividadeTipo: "flashcard",
-      nivel,
-      modo: pontuacaoModo,
-      acertou,
-      tempoGastoMs: elapsedMs,
-    });
-
-    const nextAnswers: SessionAnswerInput[] = [
-      ...answers,
-      {
-        item_ref_id: current.id,
-        ordem: index,
-        resposta_usuario: acertou ? "dominei" : "revisar",
-        acertou,
-        tempo_gasto_ms: elapsedMs,
-        pontos_ganhos: pontos,
-      },
-    ];
-
-    const nextReviews: SummaryReviewItem[] = [
-      ...reviewItems,
-      {
-        id: current.id,
-        titulo: current.assunto_titulo,
-        acertou,
-        pontos,
-        detalhe: current.topicos.join(" • "),
-      },
-    ];
-
-    setAnswers(nextAnswers);
-    setReviewItems(nextReviews);
-
-    if (index + 1 < cards.length) {
-      setIndex(index + 1);
-      itemStartRef.current = Date.now();
+    const recorded = await session.actions.submitAnswer(acertou);
+    if (!recorded) return;
+    if (session.currentIndex + 1 < session.items.length) {
+      session.actions.goNext();
     } else {
-      const totalAcertos = nextAnswers.filter((a) => a.acertou).length;
-      const pontuacaoTotal = nextAnswers.reduce(
-        (acc, a) => acc + a.pontos_ganhos,
-        0,
-      );
-      if (user) {
-        try {
-          await saveCompletedSession({
-            user_id: user.id,
-            materia_id: materiaId,
-            tipo: "flashcard",
-            nivel,
-            pontuacao_modo: pontuacaoModo,
-            config: {},
-            total_itens: cards.length,
-            itens_respondidos: nextAnswers.length,
-            total_acertos: totalAcertos,
-            pontuacao_total: pontuacaoTotal,
-            duracao_segundos: (Date.now() - sessionStartRef.current) / 1000,
-            encerramento_motivo: "concluido",
-            answers: nextAnswers,
-          });
-        } catch (err) {
-          toast.error(`Sessão concluída, mas falhou ao salvar: ${(err as Error).message}`);
-        }
-      }
-      setPhase("summary");
+      const nextMap = { ...session.answersMap, [recorded.item.id]: recorded };
+      await session.actions.finish("concluido", nextMap);
     }
   };
 
-  if (phase === "setup") {
+  useActivityHotkeys(
+    {
+      " ": () => setRevealed(true),
+      "1": () => revealed && void handleAnswer(false),
+      "2": () => revealed && void handleAnswer(true),
+      escape: () => void handleRequestExit(),
+      "?": () => setHelpOpen(true),
+    },
+    { enabled: session.phase === "running" },
+  );
+
+  const handleStart = () => {
+    void session.actions.start({
+      userId: user?.id ?? "",
+      materiaId,
+      niveis,
+      assuntoIds,
+      pontuacaoModo,
+      quantidade: savedSetup.quantidade,
+      embaralhar: savedSetup.embaralhar,
+      priorizar: savedSetup.priorizar,
+      origem: assuntoIds.length === 1 ? "assunto" : "livre",
+    });
+  };
+
+  if (session.phase === "setup" || session.phase === "loading") {
     return (
       <div className="space-y-4">
         <h1 className="text-2xl font-bold tracking-tight">Flashcards</h1>
@@ -200,82 +153,128 @@ export function FlashcardsPage() {
           onMateriaChange={setMateriaId}
           nivel={nivel}
           onNivelChange={setNivel}
+          niveis={niveis}
+          onNiveisChange={setNiveis}
+          assuntoIds={assuntoIds}
+          onAssuntoIdsChange={setAssuntoIds}
+          quantidade={savedSetup.quantidade}
+          onQuantidadeChange={(q) => setSavedSetup((p) => ({ ...p, quantidade: q }))}
+          embaralhar={savedSetup.embaralhar}
+          onEmbaralharChange={(v) => setSavedSetup((p) => ({ ...p, embaralhar: v }))}
+          priorizar={savedSetup.priorizar}
+          onPriorizarChange={(v) => setSavedSetup((p) => ({ ...p, priorizar: v }))}
           pontuacaoModo={pontuacaoModo}
           onPontuacaoModoChange={setPontuacaoModo}
-          onStart={startSession}
-          starting={loading}
+          onStart={handleStart}
+          starting={session.phase === "loading"}
+          error={session.error}
         />
       </div>
     );
   }
 
-  if (phase === "summary") {
-    const totalAcertos = answers.filter((a) => a.acertou).length;
-    const pontuacaoTotal = answers.reduce((acc, a) => acc + a.pontos_ganhos, 0);
+  if (session.phase === "summary" && session.summary) {
     return (
       <ActivitySummaryScreen
         activityName="Flashcards"
-        materiaNome={materiaNome}
+        materiaNome={materia?.nome}
         nivel={nivel}
         pontuacaoModo={pontuacaoModo}
-        totalItens={cards.length}
-        totalAcertos={totalAcertos}
-        pontuacaoTotal={pontuacaoTotal}
-        encerramentoMotivo="concluido"
-        reviewItems={reviewItems}
-        onRetry={() => setPhase("setup")}
+        totalItens={session.summary.totalItens}
+        totalAcertos={session.summary.totalAcertos}
+        pontuacaoTotal={session.summary.pontuacaoTotal}
+        duracaoSegundos={session.summary.duracaoSegundos}
+        encerramentoMotivo={session.summary.motivo}
+        reviewEntries={session.summary.reviewEntries}
+        saveError={session.summary.saveError}
+        queuedOffline={session.summary.queuedOffline}
+        onRetry={session.actions.restart}
+        onRetryErrors={session.actions.retryErrors}
+        onRetrySave={() => void session.actions.retrySave()}
       />
     );
   }
 
-  const current = cards[index];
-  const progress = ((index + 1) / cards.length) * 100;
+  const current = session.currentItem;
+  if (!current) return null;
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <div className="flex items-center justify-between text-sm">
-        <div className="flex items-center gap-2">
-          <Badge variant="outline">{materiaNome}</Badge>
-          <Badge variant="secondary">{LEVEL_LABELS[nivel]}</Badge>
-        </div>
-        <span className="text-muted-foreground">
-          Cartão {index + 1} de {cards.length}
-        </span>
-      </div>
-
-      <Progress value={progress} />
-
-      <Card className="min-h-[280px] flex flex-col justify-between">
-        <CardHeader>
-          <span className="text-xs font-semibold uppercase tracking-wider text-primary">
-            Assunto
-          </span>
-          <CardTitle className="text-xl">{current.assunto_titulo}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ul className="space-y-2.5">
-            {current.topicos.map((topico, idx) => (
-              <li
-                key={idx}
-                className="flex items-center gap-2.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm font-medium"
+    <>
+      <ActivityLeaveGuard when={session.phase === "running"} />
+      <ActivityLayout
+        title="Flashcards"
+        materiaNome={materia?.nome}
+        badges={<Badge variant="secondary">{LEVEL_LABELS[current.nivel]}</Badge>}
+        progressCurrent={session.progress.current}
+        progressTotal={session.progress.total}
+        shortcuts={SHORTCUTS}
+        showFocusToggle
+        helpOpen={helpOpen}
+        onHelpOpenChange={setHelpOpen}
+        onRequestExit={() => void handleRequestExit()}
+      >
+        <Card className="flex min-h-[300px] flex-col justify-between">
+          <CardHeader>
+            <span className="text-xs font-semibold uppercase tracking-wider text-primary">
+              Assunto
+            </span>
+            <CardTitle className="text-xl">{current.assunto_titulo}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {revealed ? (
+              <ul className="space-y-2.5">
+                {current.topicos.map((topico, idx) => (
+                  <li
+                    key={idx}
+                    className="flex items-center gap-2.5 rounded-lg border bg-muted/40 px-3.5 py-2.5 text-sm font-medium"
+                  >
+                    <span className="h-2 w-2 rounded-full bg-primary" />
+                    {topico}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full py-10"
+                onClick={() => setRevealed(true)}
               >
-                <span className="h-2 w-2 rounded-full bg-primary" />
-                {topico}
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-        <CardFooter className="grid grid-cols-2 gap-3 border-t pt-4">
-          <Button variant="outline" onClick={() => handleAnswer(false)}>
-            <RotateCcw className="h-4 w-4" />
-            Preciso Revisar
-          </Button>
-          <Button onClick={() => handleAnswer(true)}>
-            <Check className="h-4 w-4" />
-            Dominei / Acertei
-          </Button>
-        </CardFooter>
-      </Card>
-    </div>
+                <Eye className="mr-2 h-4 w-4" />
+                Revelar tópicos
+                <kbd className="ml-2 hidden rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] sm:inline">
+                  Espaço
+                </kbd>
+              </Button>
+            )}
+          </CardContent>
+          <CardFooter className="grid grid-cols-2 gap-3 border-t pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!revealed || session.phase === "saving"}
+              onClick={() => void handleAnswer(false)}
+            >
+              <RotateCcw className="h-4 w-4" />
+              Preciso Revisar
+              <kbd className="ml-1 hidden rounded border bg-muted px-1 font-mono text-[10px] sm:inline">
+                1
+              </kbd>
+            </Button>
+            <Button
+              type="button"
+              disabled={!revealed || session.phase === "saving"}
+              onClick={() => void handleAnswer(true)}
+            >
+              <Check className="h-4 w-4" />
+              Dominei / Acertei
+              <kbd className="ml-1 hidden rounded border bg-primary-foreground/20 px-1 font-mono text-[10px] sm:inline">
+                2
+              </kbd>
+            </Button>
+          </CardFooter>
+        </Card>
+      </ActivityLayout>
+    </>
   );
 }

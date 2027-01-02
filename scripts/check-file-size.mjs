@@ -4,13 +4,8 @@ import path from "node:path";
 const MAX_LINES = 400;
 const SRC_DIR = path.resolve(process.cwd(), "src");
 
-// Exceções legadas temporárias — remover à medida que forem refatorados (spec 11 §1)
-const LEGACY_ALLOWLIST = new Set([
-  "src/features/atividades/simulado/SimuladoPage.tsx",
-  "src/features/atividades/flipcards/FlipcardsPage.tsx",
-  "src/features/estudo/StudyWorkspace.tsx",
-  "src/features/estudo/MateriaDetailPage.tsx",
-]);
+// Zero exceções legadas (Spec 13 §5.5)
+const LEGACY_ALLOWLIST = new Set([]);
 
 function walk(dir) {
   const files = [];

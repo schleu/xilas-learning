@@ -96,4 +96,33 @@ describe("sortConcursosByUpcoming", () => {
     expect(original.map((c) => c.id)).toEqual(["b", "a"]);
     expect(sorted.map((c) => c.id)).toEqual(["a", "b"]);
   });
+
+  it("places arquivado concursos after past exams", () => {
+    const list = [
+      makeConcurso({
+        id: "archived-future",
+        titulo: "Arquivado",
+        status: "arquivado",
+        data_prova: "2027-08-01",
+      }),
+      makeConcurso({
+        id: "past",
+        titulo: "Prova Passada",
+        status: "edital_publicado",
+        data_prova: "2026-10-01",
+      }),
+      makeConcurso({
+        id: "rumor",
+        titulo: "Rumor TI",
+        status: "rumor",
+      }),
+    ];
+
+    const sorted = sortConcursosByUpcoming(list, today);
+    expect(sorted.map((c) => c.id)).toEqual([
+      "rumor",
+      "past",
+      "archived-future",
+    ]);
+  });
 });

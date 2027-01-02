@@ -13,18 +13,15 @@ import {
 } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
+import { updateLlmPreferences } from "@/data/profile";
+import { queryKeys } from "@/data/queryKeys";
 import { useAuth } from "@/features/auth/AuthContext";
+import { useUserProfile } from "@/hooks/useUserProfile";
 import {
   listLlmProviders,
   type LlmProviderCatalogItem,
 } from "@/lib/edgeFunctions";
-import { supabase } from "@/lib/supabase";
-import type {
-  LLMPreferences,
-  LLMProviderId,
-  LLMTaskKey,
-  Profile,
-} from "@/types/database";
+import type { LLMPreferences, LLMProviderId, LLMTaskKey } from "@/types/database";
 
 const FALLBACK_CATALOG: LlmProviderCatalogItem[] = [
   {
@@ -82,28 +79,15 @@ const LLM_TASKS: Array<{
 export function ConfiguracoesPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-
+  const { data: profile } = useUserProfile();
   const [prefs, setPrefs] = useState<LLMPreferences>({});
 
-  const { data: profile } = useQuery({
-    queryKey: ["profile", user?.id],
-    enabled: Boolean(user?.id),
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user!.id)
-        .single();
-      if (error) throw error;
-      return data as Profile;
-    },
-  });
-
   const { data: catalogRes, isError: catalogError } = useQuery({
-    queryKey: ["llm-providers-catalog"],
+    queryKey: queryKeys.llmProviders,
     enabled: Boolean(user?.id),
     retry: false,
     queryFn: () => listLlmProviders(),
+    meta: { silent: true },
   });
 
   const providers = catalogRes?.providers ?? FALLBACK_CATALOG;
@@ -117,14 +101,12 @@ export function ConfiguracoesPage() {
   const savePrefs = useMutation({
     mutationFn: async () => {
       if (!user) throw new Error("Usuário não autenticado.");
-      const { error } = await supabase
-        .from("profiles")
-        .update({ llm_preferences: prefs })
-        .eq("id", user.id);
-      if (error) throw error;
+      await updateLlmPreferences(user.id, prefs);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["profile", user?.id] });
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.profile(user?.id),
+      });
       toast.success("Configurações de LLMs salvas!");
     },
     onError: (err) => toast.error((err as Error).message),
@@ -146,7 +128,6 @@ export function ConfiguracoesPage() {
         </p>
       </div>
 
-      {/* Status dos provedores configurados no servidor */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
@@ -169,9 +150,9 @@ export function ConfiguracoesPage() {
                 key={p.id}
                 className="flex items-start justify-between gap-2 rounded-lg border p-3 text-xs"
               >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="font-semibold text-sm">{p.label}</div>
-                  <div className="text-muted-foreground truncate">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="text-sm font-semibold">{p.label}</div>
+                  <div className="truncate text-muted-foreground">
                     Modelo: <code>{p.model}</code>
                   </div>
                 </div>
@@ -193,7 +174,6 @@ export function ConfiguracoesPage() {
         </CardContent>
       </Card>
 
-      {/* Roteamento por função */}
       <form onSubmit={handleSubmit}>
         <Card>
           <CardHeader>
@@ -214,7 +194,7 @@ export function ConfiguracoesPage() {
                   key={task.key}
                   className="grid gap-2 rounded-lg border p-3 sm:grid-cols-12 sm:items-center"
                 >
-                  <div className="sm:col-span-7 space-y-0.5">
+                  <div className="space-y-0.5 sm:col-span-7">
                     <Label htmlFor={`llm-${task.key}`}>{task.label}</Label>
                     <p className="text-xs text-muted-foreground">
                       {task.description}

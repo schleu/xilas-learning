@@ -5,16 +5,20 @@ import {
   Clock,
   ExternalLink,
   Link2,
+  Users,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   formatConcursoCurrency as formatCurrency,
   formatConcursoDate as formatDate,
+  formatConcursoVagas,
   formatPeriodoInscricao,
 } from "@/features/concursos/concursoFormat";
 import type { Concurso } from "@/types/database";
 
 export function ConcursoInfoCards({ concurso }: { concurso: Concurso }) {
+  const vagasLabel = formatConcursoVagas(concurso);
   return (
     <>
       <Card>
@@ -60,6 +64,21 @@ export function ConcursoInfoCards({ concurso }: { concurso: Concurso }) {
             <p className="mt-1 text-sm font-medium">
               {formatCurrency(concurso.valor)}
             </p>
+            {(vagasLabel !== "-" || concurso.area) && (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {vagasLabel !== "-" && (
+                  <span className="inline-flex items-center gap-1">
+                    <Users className="h-3 w-3 text-sky-600" />
+                    Vagas: {vagasLabel}
+                  </span>
+                )}
+                {concurso.area && (
+                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                    {concurso.area}
+                  </Badge>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border bg-muted/30 p-3">

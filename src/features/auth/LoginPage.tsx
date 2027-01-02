@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Navigate } from "react-router-dom";
 import { GraduationCap, Loader2 } from "lucide-react";
+import { Navigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,12 +13,17 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
-import { authenticateWithNickname } from "@/lib/edgeFunctions";
-import { isSupabaseConfigured, supabase } from "@/lib/supabase";
+import {
+  authenticateWithNickname,
+  isSupabaseConfigured,
+  setAuthSession,
+} from "@/data/auth";
+import { usePageTitle } from "@/hooks/usePageTitle";
 import { useAuth } from "./AuthContext";
 import { validateNickname } from "./nickname";
 
 export function LoginPage() {
+  usePageTitle("Entrar");
   const { user, loading } = useAuth();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [nickname, setNickname] = useState("");
@@ -60,14 +65,11 @@ export function LoginPage() {
         password,
       });
 
-      const { error: sessionError } = await supabase.auth.setSession(
-        res.session,
-      );
-      if (sessionError) throw sessionError;
+      await setAuthSession(res.session);
 
       toast.success(
         mode === "login"
-          ? "Bem-vindo de volta ao xilas-learning!"
+          ? "Bem-vindo de volta ao Xilas Learning!"
           : `Conta criada! Bem-vindo, @${res.nickname}.`,
       );
     } catch (err) {
@@ -86,7 +88,7 @@ export function LoginPage() {
           <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-primary-foreground">
             <GraduationCap className="h-6 w-6" />
           </div>
-          <CardTitle className="text-2xl">xilas-learning</CardTitle>
+          <CardTitle className="text-2xl">Xilas Learning</CardTitle>
           <CardDescription>
             {mode === "login"
               ? "Entre para continuar seus estudos para concursos"
@@ -131,7 +133,9 @@ export function LoginPage() {
                 id="password"
                 placeholder="Mínimo 6 caracteres"
                 minLength={6}
-                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                autoComplete={
+                  mode === "login" ? "current-password" : "new-password"
+                }
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required

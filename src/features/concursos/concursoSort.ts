@@ -9,6 +9,9 @@ function getLocalTodayIso(): string {
 }
 
 function getBucket(c: Concurso, todayIso: string): number {
+  if (c.status === "arquivado") {
+    return 4; // Concurso arquivado (ex.: base de provas anteriores)
+  }
   if (c.data_prova && c.data_prova >= todayIso) {
     return 0; // Próxima prova
   }
@@ -44,6 +47,11 @@ export function sortConcursosByUpcoming(
     } else if (bucketA === 3) {
       const cmp = (b.data_prova ?? "").localeCompare(a.data_prova ?? "");
       if (cmp !== 0) return cmp;
+    } else if (bucketA === 4) {
+      const cmp = (b.data_prova ?? "").localeCompare(a.data_prova ?? "");
+      if (cmp !== 0) return cmp;
+      const createdCmp = (b.created_at ?? "").localeCompare(a.created_at ?? "");
+      if (createdCmp !== 0) return createdCmp;
     }
 
     return a.titulo.localeCompare(b.titulo, "pt-BR");

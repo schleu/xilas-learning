@@ -120,4 +120,19 @@ describe("Motor de Pontuação (SDD Spec 03)", () => {
     expect(calculateAccuracyRate(2, 3)).toBe(66.7);
     expect(calculateAccuracyRate(0, 0)).toBe(0);
   });
+
+  it("soma multiplicadores por nível do item em sessão de nível misto", () => {
+    const niveis = ["iniciante", "intermediario", "avancado", "especialista"] as const;
+    const total = niveis.reduce(
+      (sum, nivel) =>
+        sum +
+        calculateItemPoints({
+          nivel,
+          modo: "sem_tempo",
+          acertou: true,
+        }),
+      0,
+    );
+    expect(total).toBe(100 + 150 + 200 + 300);
+  });
 });

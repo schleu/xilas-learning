@@ -1,427 +1,313 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, RefreshCw, Settings2, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Check, Clock, RotateCw, Settings, X } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Progress } from "@/components/ui/progress";
-import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { getMateriaById } from "@/data/materias";
+import { queryKeys } from "@/data/queryKeys";
+import { flipcardAdapter } from "@/features/atividades/flipcards/flipcardAdapter";
+import { FlipcardConfigTab } from "@/features/atividades/flipcards/FlipcardConfigTab";
+import { ActivityLayout } from "@/features/atividades/shared/ActivityLayout";
 import { ActivitySetupCard } from "@/features/atividades/shared/ActivitySetupCard";
+import { ActivitySummaryScreen } from "@/features/atividades/shared/ActivitySummaryScreen";
+import { useFocusMode } from "@/features/atividades/shared/FocusModeContext";
+import { LEVEL_LABELS } from "@/features/atividades/shared/scoring";
+import { useActivityHotkeys } from "@/features/atividades/shared/useActivityHotkeys";
 import {
-  ActivitySummaryScreen,
-  type SummaryReviewItem,
-} from "@/features/atividades/shared/ActivitySummaryScreen";
-import {
-  calculateItemPoints,
-  LEVEL_LABELS,
-} from "@/features/atividades/shared/scoring";
+  useActivitySession,
+  type PriorizacaoModo,
+} from "@/features/atividades/shared/useActivitySession";
+import { useCountdown } from "@/features/atividades/shared/useCountdown";
+import { usePostSessionInvalidation } from "@/features/atividades/shared/usePostSessionInvalidation";
+import { ActivityLeaveGuard } from "@/features/atividades/shared/useSafeBlocker";
 import { useAuth } from "@/features/auth/AuthContext";
-import {
-  saveCompletedSession,
-  type SessionAnswerInput,
-} from "@/lib/sessions";
-import { supabase } from "@/lib/supabase";
-import type {
-  AtividadeNivel,
-  Flipcard,
-  PontuacaoModo,
-} from "@/types/database";
+import { useLocalStorageState } from "@/hooks/useLocalStorageState";
+import { parseNiveisParam } from "@/lib/activityCatalog";
+import type { AtividadeNivel, Flipcard, PontuacaoModo } from "@/types/database";
 
-const STORAGE_KEY = "xilas_flipcard_config";
-
-interface FlipcardConfig {
-  autoFlip: boolean;
-  flipSeconds: number;
-}
-
-function loadConfig(): FlipcardConfig {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<FlipcardConfig>;
-      return {
-        autoFlip: typeof parsed.autoFlip === "boolean" ? parsed.autoFlip : true,
-        flipSeconds:
-          typeof parsed.flipSeconds === "number" &&
-          parsed.flipSeconds >= 2 &&
-          parsed.flipSeconds <= 60
-            ? parsed.flipSeconds
-            : 8,
-      };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return { autoFlip: true, flipSeconds: 8 };
-}
+const SHORTCUTS = [
+  { keys: "Espaço", label: "Virar cartão" },
+  { keys: "1", label: "Errei" },
+  { keys: "2", label: "Acertei" },
+  { keys: "→", label: "Virar / avançar" },
+  { keys: "Esc", label: "Encerrar sessão" },
+  { keys: "?", label: "Mostrar atalhos" },
+];
 
 export function FlipcardsPage() {
   const [searchParams] = useSearchParams();
   const { user } = useAuth();
+  const confirm = useConfirm();
+  const { setFocusMode } = useFocusMode();
+  const invalidateAfterSave = usePostSessionInvalidation();
 
-  const assuntoFilter = searchParams.get("assunto") ?? "";
-  const initialNivel = searchParams.get("nivel") as AtividadeNivel | null;
-  const [config, setConfig] = useState<FlipcardConfig>(loadConfig);
+  const [flipConfig, setFlipConfig] = useLocalStorageState<{
+    autoFlip: boolean;
+    flipSeconds: number;
+  }>("xilas_flipcard_config", { autoFlip: true, flipSeconds: 8 });
+  const [savedSetup, setSavedSetup] = useLocalStorageState<{
+    quantidade: number | "todos";
+    embaralhar: boolean;
+    priorizar: PriorizacaoModo;
+  }>("xilas_setup_flipcard", {
+    quantidade: 10,
+    embaralhar: true,
+    priorizar: "nenhum",
+  });
+
+  const initialNiveis = parseNiveisParam(
+    searchParams.get("niveis") ?? searchParams.get("nivel"),
+  );
   const [materiaId, setMateriaId] = useState(searchParams.get("materia") ?? "");
-  const [materiaNome, setMateriaNome] = useState("");
-  const [nivel, setNivel] = useState<AtividadeNivel>(
-    initialNivel && ["iniciante", "intermediario", "avancado", "especialista"].includes(initialNivel)
-      ? initialNivel
-      : "iniciante",
+  const [nivel, setNivel] = useState<AtividadeNivel>(initialNiveis[0]!);
+  const [niveis, setNiveis] = useState<AtividadeNivel[]>(initialNiveis);
+  const [assuntoIds, setAssuntoIds] = useState<string[]>(
+    searchParams.get("assunto") ? [searchParams.get("assunto")!] : [],
   );
   const [pontuacaoModo, setPontuacaoModo] =
     useState<PontuacaoModo>("sem_tempo");
-
-  const [phase, setPhase] = useState<"setup" | "running" | "summary">("setup");
-  const [cards, setCards] = useState<Flipcard[]>([]);
-  const [index, setIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
-  const [countdown, setCountdown] = useState(config.flipSeconds);
-  const [answers, setAnswers] = useState<SessionAnswerInput[]>([]);
-  const [reviewItems, setReviewItems] = useState<SummaryReviewItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
 
-  const sessionStartRef = useRef<number>(0);
-  const itemStartRef = useRef<number>(0);
+  const session = useActivitySession<Flipcard, boolean>(flipcardAdapter, {
+    enableOfflineRetry: true,
+    onSaved: invalidateAfterSave,
+  });
 
-  const updateConfig = (next: FlipcardConfig) => {
-    setConfig(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore
-    }
-  };
+  const { data: materia } = useQuery({
+    queryKey: queryKeys.materias.detail(materiaId),
+    enabled: Boolean(materiaId),
+    queryFn: () => getMateriaById(materiaId),
+  });
 
-  // Giro automático configurável
+  const countdown = useCountdown({
+    initialSeconds: flipConfig.flipSeconds,
+    running: session.phase === "running" && flipConfig.autoFlip && !flipped,
+    onExpire: () => setFlipped(true),
+  });
+
   useEffect(() => {
-    if (phase !== "running" || flipped || !config.autoFlip) return;
+    setFlipped(false);
+    countdown.reset(flipConfig.flipSeconds);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.currentIndex, session.phase, flipConfig.flipSeconds]);
 
-    setCountdown(config.flipSeconds);
-    const interval = window.setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(interval);
-          setFlipped(true);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [phase, index, flipped, config.autoFlip, config.flipSeconds]);
-
-  const startSession = async () => {
-    setLoading(true);
-    try {
-      let cardsQuery = supabase
-        .from("flipcards")
-        .select("*")
-        .eq("materia_id", materiaId)
-        .eq("nivel", nivel);
-      if (assuntoFilter) {
-        cardsQuery = cardsQuery.eq("assunto_id", assuntoFilter);
-      }
-
-      const [{ data: mat }, { data: rawCards, error }] = await Promise.all([
-        supabase.from("materias").select("nome").eq("id", materiaId).single(),
-        cardsQuery,
-      ]);
-      if (error) throw error;
-      if (!rawCards || rawCards.length === 0) {
-        toast.error(
-          "Nenhum flipcard cadastrado para esta matéria e nível. Cadastre no módulo de Estudo.",
-        );
-        return;
-      }
-
-      setMateriaNome((mat?.nome as string) ?? "");
-      setCards(rawCards as Flipcard[]);
-      setIndex(0);
-      setFlipped(false);
-      setAnswers([]);
-      setReviewItems([]);
-      sessionStartRef.current = Date.now();
-      itemStartRef.current = Date.now();
-      setPhase("running");
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (session.phase === "summary" || session.phase === "setup") {
+      setFocusMode(false);
     }
-  };
+  }, [session.phase, setFocusMode]);
 
-  const handleEvaluate = async (acertou: boolean) => {
-    const current = cards[index];
-    const elapsedMs = Date.now() - itemStartRef.current;
-    const pontos = calculateItemPoints({
-      atividadeTipo: "flipcard",
-      nivel,
-      modo: pontuacaoModo,
-      acertou,
-      tempoGastoMs: elapsedMs,
+  const handleRequestExit = async () => {
+    const ok = await confirm({
+      title: "Encerrar sessão agora?",
+      description: "Suas respostas até aqui serão salvas.",
+      confirmLabel: "Encerrar",
+      variant: "destructive",
     });
+    if (ok) void session.actions.abandon();
+  };
 
-    const nextAnswers: SessionAnswerInput[] = [
-      ...answers,
-      {
-        item_ref_id: current.id,
-        ordem: index,
-        resposta_usuario: acertou ? "acertei" : "errei",
-        acertou,
-        tempo_gasto_ms: elapsedMs,
-        pontos_ganhos: pontos,
-      },
-    ];
-
-    const nextReviews: SummaryReviewItem[] = [
-      ...reviewItems,
-      {
-        id: current.id,
-        titulo: current.pergunta,
-        acertou,
-        pontos,
-        detalhe: `Resposta: ${current.resposta}`,
-      },
-    ];
-
-    setAnswers(nextAnswers);
-    setReviewItems(nextReviews);
-
-    if (index + 1 < cards.length) {
-      setIndex(index + 1);
-      setFlipped(false);
-      itemStartRef.current = Date.now();
+  const handleAnswer = async (acertou: boolean) => {
+    const recorded = await session.actions.submitAnswer(acertou);
+    if (!recorded) return;
+    if (session.currentIndex + 1 < session.items.length) {
+      session.actions.goNext();
     } else {
-      const totalAcertos = nextAnswers.filter((a) => a.acertou).length;
-      const pontuacaoTotal = nextAnswers.reduce(
-        (acc, a) => acc + a.pontos_ganhos,
-        0,
-      );
-      if (user) {
-        try {
-          await saveCompletedSession({
-            user_id: user.id,
-            materia_id: materiaId,
-            tipo: "flipcard",
-            nivel,
-            pontuacao_modo: pontuacaoModo,
-            config: {
-              autoFlip: config.autoFlip,
-              flipSeconds: config.flipSeconds,
-            },
-            total_itens: cards.length,
-            itens_respondidos: nextAnswers.length,
-            total_acertos: totalAcertos,
-            pontuacao_total: pontuacaoTotal,
-            duracao_segundos: (Date.now() - sessionStartRef.current) / 1000,
-            encerramento_motivo: "concluido",
-            answers: nextAnswers,
-          });
-        } catch (err) {
-          toast.error((err as Error).message);
-        }
-      }
-      setPhase("summary");
+      const nextMap = { ...session.answersMap, [recorded.item.id]: recorded };
+      await session.actions.finish("concluido", nextMap);
     }
   };
 
-  if (phase === "summary") {
-    const totalAcertos = answers.filter((a) => a.acertou).length;
-    const pontuacaoTotal = answers.reduce((acc, a) => acc + a.pontos_ganhos, 0);
+  useActivityHotkeys(
+    {
+      " ": () => setFlipped((v) => !v),
+      arrowright: () => {
+        if (!flipped) setFlipped(true);
+      },
+      "1": () => flipped && void handleAnswer(false),
+      "2": () => flipped && void handleAnswer(true),
+      escape: () => void handleRequestExit(),
+      "?": () => setHelpOpen(true),
+    },
+    { enabled: session.phase === "running" },
+  );
+
+  const handleStart = () => {
+    void session.actions.start({
+      userId: user?.id ?? "",
+      materiaId,
+      niveis,
+      assuntoIds,
+      pontuacaoModo,
+      quantidade: savedSetup.quantidade,
+      embaralhar: savedSetup.embaralhar,
+      priorizar: savedSetup.priorizar,
+      origem: assuntoIds.length === 1 ? "assunto" : "livre",
+      extra: {
+        autoFlip: flipConfig.autoFlip,
+        flipSeconds: flipConfig.flipSeconds,
+      },
+    });
+  };
+
+  if (session.phase === "setup" || session.phase === "loading") {
     return (
-      <ActivitySummaryScreen
-        activityName="Flipcards"
-        materiaNome={materiaNome}
-        nivel={nivel}
-        pontuacaoModo={pontuacaoModo}
-        totalItens={cards.length}
-        totalAcertos={totalAcertos}
-        pontuacaoTotal={pontuacaoTotal}
-        encerramentoMotivo="concluido"
-        reviewItems={reviewItems}
-        onRetry={() => setPhase("setup")}
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold tracking-tight">Flipcards</h1>
-
-      <Tabs defaultValue="praticar">
-        <TabsList>
-          <TabsTrigger value="praticar">Praticar</TabsTrigger>
-          <TabsTrigger value="configuracao">
-            <Settings2 className="mr-1.5 h-3.5 w-3.5" />
-            Configuração do Giro
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="configuracao">
-          <Card className="max-w-xl">
-            <CardHeader>
-              <CardTitle className="text-base">
-                Configurações do Giro Automático
-              </CardTitle>
-              <CardDescription>
-                Ative ou desative o giro automático e determine o tempo em
-                segundos para revelar a resposta.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between rounded-lg border p-3">
-                <div>
-                  <Label htmlFor="auto-flip-switch">Giro automático</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Vira automaticamente da pergunta para a resposta após o
-                    tempo definido.
-                  </p>
-                </div>
-                <Switch
-                  id="auto-flip-switch"
-                  checked={config.autoFlip}
-                  onCheckedChange={(checked) =>
-                    updateConfig({ ...config, autoFlip: checked })
-                  }
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="flip-seconds">
-                  Tempo do giro (segundos): {config.flipSeconds}s
-                </Label>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={2}
-                    max={60}
-                    value={config.flipSeconds}
-                    disabled={!config.autoFlip}
-                    onChange={(e) =>
-                      updateConfig({
-                        ...config,
-                        flipSeconds: Number(e.target.value),
-                      })
-                    }
-                    className="flex-1 accent-primary"
-                  />
-                  <Input
-                    id="flip-seconds"
-                    type="number"
-                    min={2}
-                    max={60}
-                    disabled={!config.autoFlip}
-                    value={config.flipSeconds}
-                    onChange={(e) =>
-                      updateConfig({
-                        ...config,
-                        flipSeconds: Math.max(
-                          2,
-                          Math.min(60, Number(e.target.value) || 2),
-                        ),
-                      })
-                    }
-                    className="w-20"
-                  />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="praticar">
-          {phase === "setup" ? (
+      <div className="space-y-4">
+        <h1 className="text-2xl font-bold tracking-tight">Flipcards</h1>
+        <Tabs defaultValue="praticar" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="praticar">Praticar</TabsTrigger>
+            <TabsTrigger value="config">
+              <Settings className="mr-1.5 h-3.5 w-3.5" />
+              Configuração
+            </TabsTrigger>
+          </TabsList>
+          <TabsContent value="praticar">
             <ActivitySetupCard
               activityType="flipcard"
-              title="Iniciar Sessão de Flipcards"
-              description={`Giro automático: ${config.autoFlip ? `Ativado (${config.flipSeconds}s)` : "Desabilitado"} — ajuste na aba Configuração do Giro.`}
+              title="Configurar Sessão de Flipcards"
+              description="Pergunta e resposta com giro automático configurável."
               materiaId={materiaId}
               onMateriaChange={setMateriaId}
               nivel={nivel}
               onNivelChange={setNivel}
+              niveis={niveis}
+              onNiveisChange={setNiveis}
+              assuntoIds={assuntoIds}
+              onAssuntoIdsChange={setAssuntoIds}
+              quantidade={savedSetup.quantidade}
+              onQuantidadeChange={(q) => setSavedSetup((p) => ({ ...p, quantidade: q }))}
+              embaralhar={savedSetup.embaralhar}
+              onEmbaralharChange={(v) => setSavedSetup((p) => ({ ...p, embaralhar: v }))}
+              priorizar={savedSetup.priorizar}
+              onPriorizarChange={(v) => setSavedSetup((p) => ({ ...p, priorizar: v }))}
               pontuacaoModo={pontuacaoModo}
               onPontuacaoModoChange={setPontuacaoModo}
-              onStart={startSession}
-              starting={loading}
+              onStart={handleStart}
+              starting={session.phase === "loading"}
+              error={session.error}
             />
-          ) : (
-            <div className="mx-auto max-w-2xl space-y-4">
-              <div className="flex items-center justify-between text-sm">
-                <div className="flex items-center gap-2">
-                  <Badge variant="outline">{materiaNome}</Badge>
-                  <Badge variant="secondary">{LEVEL_LABELS[nivel]}</Badge>
-                </div>
-                <span className="text-muted-foreground">
-                  Card {index + 1} de {cards.length}
-                </span>
-              </div>
+          </TabsContent>
+          <TabsContent value="config">
+            <FlipcardConfigTab
+              autoFlip={flipConfig.autoFlip}
+              onAutoFlipChange={(v) => setFlipConfig((p) => ({ ...p, autoFlip: v }))}
+              flipSeconds={flipConfig.flipSeconds}
+              onFlipSecondsChange={(v) => setFlipConfig((p) => ({ ...p, flipSeconds: v }))}
+            />
+          </TabsContent>
+        </Tabs>
+      </div>
+    );
+  }
 
-              <Progress value={((index + 1) / cards.length) * 100} />
+  if (session.phase === "summary" && session.summary) {
+    return (
+      <ActivitySummaryScreen
+        activityName="Flipcards"
+        materiaNome={materia?.nome}
+        nivel={nivel}
+        pontuacaoModo={pontuacaoModo}
+        totalItens={session.summary.totalItens}
+        totalAcertos={session.summary.totalAcertos}
+        pontuacaoTotal={session.summary.pontuacaoTotal}
+        duracaoSegundos={session.summary.duracaoSegundos}
+        encerramentoMotivo={session.summary.motivo}
+        reviewEntries={session.summary.reviewEntries}
+        saveError={session.summary.saveError}
+        queuedOffline={session.summary.queuedOffline}
+        onRetry={session.actions.restart}
+        onRetryErrors={session.actions.retryErrors}
+        onRetrySave={() => void session.actions.retrySave()}
+      />
+    );
+  }
 
-              <Card className="min-h-[280px] flex flex-col justify-between">
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <Badge variant={flipped ? "default" : "secondary"}>
-                      {flipped ? "Verso — Resposta" : "Frente — Pergunta"}
-                    </Badge>
-                    {!flipped && config.autoFlip && (
-                      <span className="text-xs font-medium text-muted-foreground">
-                        Girando em {countdown}s...
-                      </span>
-                    )}
-                  </div>
-                </CardHeader>
+  const current = session.currentItem;
+  if (!current) return null;
 
-                <CardContent className="flex flex-1 items-center justify-center py-8 text-center">
-                  <p className="text-lg font-medium leading-relaxed">
-                    {flipped ? cards[index].resposta : cards[index].pergunta}
-                  </p>
-                </CardContent>
-
-                <CardFooter className="border-t pt-4">
-                  {!flipped ? (
-                    <Button
-                      className="w-full"
-                      variant="outline"
-                      onClick={() => setFlipped(true)}
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                      Virar Cartão Agora
-                    </Button>
-                  ) : (
-                    <div className="grid w-full grid-cols-2 gap-3">
-                      <Button
-                        variant="outline"
-                        onClick={() => handleEvaluate(false)}
-                      >
-                        <X className="h-4 w-4" />
-                        Errei
-                      </Button>
-                      <Button onClick={() => handleEvaluate(true)}>
-                        <Check className="h-4 w-4" />
-                        Acertei
-                      </Button>
-                    </div>
-                  )}
-                </CardFooter>
-              </Card>
+  return (
+    <>
+      <ActivityLeaveGuard when={session.phase === "running"} />
+      <ActivityLayout
+        title="Flipcards"
+        materiaNome={materia?.nome}
+        badges={<Badge variant="secondary">{LEVEL_LABELS[current.nivel]}</Badge>}
+        progressCurrent={session.progress.current}
+        progressTotal={session.progress.total}
+        timerNode={
+          flipConfig.autoFlip && !flipped ? (
+            <Badge variant="outline" className="gap-1 tabular-nums">
+              <Clock className="h-3 w-3" />
+              {countdown.secondsLeft}s
+            </Badge>
+          ) : undefined
+        }
+        shortcuts={SHORTCUTS}
+        showFocusToggle
+        helpOpen={helpOpen}
+        onHelpOpenChange={setHelpOpen}
+        onRequestExit={() => void handleRequestExit()}
+      >
+        <Card className="flex min-h-[300px] flex-col justify-between">
+          <CardHeader className="space-y-2 pb-2">
+            <div className="flex items-center justify-between text-xs uppercase tracking-wider text-primary">
+              <span>{flipped ? "Resposta (Verso)" : "Pergunta (Frente)"}</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 gap-1 text-xs"
+                onClick={() => setFlipped((v) => !v)}
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                Virar
+              </Button>
             </div>
-          )}
-        </TabsContent>
-      </Tabs>
-    </div>
+            {flipConfig.autoFlip && !flipped && (
+              <Progress
+                value={(countdown.secondsLeft / Math.max(1, flipConfig.flipSeconds)) * 100}
+                className="h-1.5"
+              />
+            )}
+          </CardHeader>
+          <CardContent className="flex flex-1 items-center justify-center py-8 text-center">
+            <p className="text-lg font-medium leading-relaxed">
+              {flipped ? current.resposta : current.pergunta}
+            </p>
+          </CardContent>
+          <CardFooter className="grid grid-cols-2 gap-3 border-t pt-4">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={!flipped || session.phase === "saving"}
+              onClick={() => void handleAnswer(false)}
+            >
+              <X className="h-4 w-4" />
+              Errei
+            </Button>
+            <Button
+              type="button"
+              disabled={!flipped || session.phase === "saving"}
+              onClick={() => void handleAnswer(true)}
+            >
+              <Check className="h-4 w-4" />
+              Acertei
+            </Button>
+          </CardFooter>
+        </Card>
+      </ActivityLayout>
+    </>
   );
 }

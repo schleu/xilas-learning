@@ -8,7 +8,7 @@ test.describe("Smoke /login", () => {
     await page.goto("/login");
 
     await expect(page.getByLabel("Nickname")).toBeVisible();
-    await expect(page.getByLabel("Senha")).toBeVisible();
+    await expect(page.getByLabel("Senha", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Entrar" })).toBeVisible();
 
     await page.getByRole("button", { name: "Cadastre-se" }).click();
@@ -16,6 +16,20 @@ test.describe("Smoke /login", () => {
       page.getByRole("button", { name: "Criar conta" }),
     ).toBeVisible();
     await expect(page.getByText(/sem e-mail/i)).toBeVisible();
+  });
+
+  test("atualiza o titulo da aba por rota e exibe 404 para rotas inexistentes", async ({
+    page,
+  }) => {
+    await page.goto("/login");
+    await expect(page).toHaveTitle(/Entrar.*Xilas Learning/i);
+
+    await page.goto("/rota-inexistente-xyz");
+    await expect(page.getByText(/Erro 404/i)).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: /Página não encontrada/i }),
+    ).toBeVisible();
+    await expect(page).toHaveTitle(/Página não encontrada.*Xilas Learning/i);
   });
 
   test("nao possui violacoes graves de acessibilidade em /login", async ({

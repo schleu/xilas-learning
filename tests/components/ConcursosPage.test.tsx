@@ -191,4 +191,49 @@ describe("ConcursosPage (catálogo geral somente leitura)", () => {
       ).toBeEnabled();
     });
   });
+
+  it("exibe badge 'Rumor' para concursos sem edital com status rumor", async () => {
+    mockSelectOrder.mockResolvedValue({
+      data: [{ ...BASE_CONCURSO, id: "c-rumor", titulo: "SERPRO TI", status: "rumor" }],
+      error: null,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("SERPRO TI")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Rumor")).toBeInTheDocument();
+  });
+
+  it("oculta concursos arquivados por padrao e exibe ao clicar na aba Arquivados", async () => {
+    mockSelectOrder.mockResolvedValue({
+      data: [
+        { ...BASE_CONCURSO, id: "c-ativo", titulo: "Concurso Ativo" },
+        {
+          ...BASE_CONCURSO,
+          id: "c-arq",
+          titulo: "Concurso Base Prova 2024",
+          status: "arquivado",
+        },
+      ],
+      error: null,
+    });
+
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText("Concurso Ativo")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("Concurso Base Prova 2024"),
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Arquivados \(1\)/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Concurso Base Prova 2024")).toBeInTheDocument();
+    });
+    expect(screen.getByText("Arquivado")).toBeInTheDocument();
+  });
 });
